@@ -13,12 +13,15 @@ import { logTransport, sendPendingEmails } from "../lib/notify/send"
 import { syncSaleStatuses } from "../lib/sales"
 import { Watchdog } from "../lib/ops/watchdog"
 import { auditLots } from "../lib/ops/audit"
+import { log } from "../lib/ops/log"
+import { flushWorkerSentry, initWorkerSentry } from "../lib/ops/sentry-worker"
 
 const TICK_MS = Number(process.env.WORKER_TICK_MS ?? 500)
 
 type Step = { name: string; every: number; run: () => Promise<unknown> }
 
 async function main() {
+  const sentry = initWorkerSentry()
   const pool = getPool()
   const publisher = pgNotifyPublisher(pool)
   const watchdog = new Watchdog(pool)
@@ -57,7 +60,7 @@ async function main() {
   }
   process.on("SIGINT", stop)
   process.on("SIGTERM", stop)
-  console.log(`HarnessBid worker started (tick ${TICK_MS} ms)`)
+  log.info("worker started", { tickMs: TICK_MS, node: watchdog.nodeId, sentry })
 
   for (let tick = 0; running; tick++) {
     for (const step of steps) {
@@ -67,28 +70,32 @@ async function main() {
         if (step.name === "watchdog") {
           const w = result as Awaited<ReturnType<Watchdog["tick"]>>
           if (w.paused.length || w.resumed.length || w.resolvedIncident || w.faults.length) {
-            console.log(JSON.stringify({ watchdog: { faults: w.faults, incident: w.incident?.id ?? null, paused: w.paused, resumed: w.resumed, resolved: w.resolvedIncident } }))
+            const fields = { faults: w.faults, incident: w.incident?.id ?? null, paused: w.paused, resumed: w.resumed, resolved: w.resolvedIncident }
+            if (w.faults.length) log.warn("watchdog fault", fields)
+            else log.info("watchdog update", fields)
           }
         }
         if (step.name === "audit") {
           const a = result as Awaited<ReturnType<typeof auditLots>>
-          for (const f of a.failed) console.error(JSON.stringify({ level: "error", msg: "lot audit failed", lotId: f.lotId, problems: f.problems }))
+          for (const f of a.failed) log.error("lot audit failed", { lotId: f.lotId, problems: f.problems, error: new Error(`Lot ${f.lotId} failed its audit`) })
         }
         if (step.name === "scheduler") {
           const r = result as { opened: string[]; closed: string[] }
-          if (r.opened.length || r.closed.length) console.log(JSON.stringify(r))
+          if (r.opened.length || r.closed.length) log.info("lots opened or closed", { opened: r.opened, closed: r.closed })
         }
       } catch (error) {
-        console.error(`worker step ${step.name} failed`, error)
+        log.error("worker step failed", { step: step.name, error })
       }
     }
     await new Promise((resolve) => setTimeout(resolve, TICK_MS))
   }
   await pool.end()
-  console.log("HarnessBid worker stopped")
+  log.info("worker stopped")
+  await flushWorkerSentry()
 }
 
-main().catch((error) => {
-  console.error(error)
+main().catch(async (error) => {
+  log.error("worker crashed", { error })
+  await flushWorkerSentry()
   process.exit(1)
 })
