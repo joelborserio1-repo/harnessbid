@@ -7,9 +7,9 @@
  *   lot_withdrawn  -> watchers and anyone who bid
  *   closing soon   -> watchers, once, when a lot is within CLOSING_SOON_MS of closing
  *
- * Runs in the worker. Reads lot_events in order using a cursor in worker_cursors; the
- * cursor and the notifications are written in one transaction, and every notification
- * has a dedupe key, so a crash or a second worker can't send anything twice.
+ * Runs in the worker. Reads lot_events in order using a cursor in worker_cursors and queues
+ * one pg-boss job per event in the same transaction (see lib/jobs). Every notification has
+ * a dedupe key, so a retried job, a crash or a second worker can't send anything twice.
  */
 import type { Pool, PoolClient } from "pg"
 import { notify } from "./notifications"
@@ -133,37 +133,89 @@ async function handle(db: Db, e: EventRow): Promise<number> {
   return sent
 }
 
-/** Processes up to `batch` new lot events. Returns how many were processed. */
-export async function processLotEvents(pool: Pool, opts: { batch?: number; settleMs?: number } = {}): Promise<number> {
+const EVENT_COLUMNS = `ev.global_id, ev.lot_id, ev.seq, ev.type, ev.payload,
+              l.lot_number, h.name as horse_name, se.name as sale_name, s.owner_user_id as vendor_id
+         from lot_events ev
+         join lots l on l.id = ev.lot_id
+         join horses h on h.id = l.horse_id
+         join seller_accounts s on s.id = h.seller_account_id
+         join sale_events se on se.id = l.sale_event_id`
+const NOTIFY_TYPES = `('bid_accepted', 'lot_opened', 'lot_closed', 'lot_withdrawn')`
+
+/**
+ * Takes the next settled events after the cursor, hands them to `consume` and advances the
+ * cursor, all in one transaction. A second worker waits on the cursor lock instead of
+ * repeating the work.
+ */
+async function takeEvents(
+  pool: Pool,
+  opts: { batch?: number; settleMs?: number },
+  consume: (client: PoolClient, rows: EventRow[]) => Promise<void>,
+): Promise<number> {
   const batch = opts.batch ?? 200
   const settleMs = opts.settleMs ?? SETTLE_MS
   const client = await pool.connect()
   try {
     await client.query("begin")
     await client.query(`insert into worker_cursors (name, position) values ($1, 0) on conflict do nothing`, [CURSOR])
-    // Locks the cursor row: a second worker waits here instead of doing the same work.
     const { rows: cur } = await client.query<{ position: string }>(`select position from worker_cursors where name = $1 for update`, [CURSOR])
     const { rows } = await client.query<EventRow>(
-      `select ev.global_id, ev.lot_id, ev.seq, ev.type, ev.payload,
-              l.lot_number, h.name as horse_name, se.name as sale_name, s.owner_user_id as vendor_id
-         from lot_events ev
-         join lots l on l.id = ev.lot_id
-         join horses h on h.id = l.horse_id
-         join seller_accounts s on s.id = h.seller_account_id
-         join sale_events se on se.id = l.sale_event_id
+      `select ${EVENT_COLUMNS}
         where ev.global_id > $1
-          and ev.type in ('bid_accepted', 'lot_opened', 'lot_closed', 'lot_withdrawn')
+          and ev.type in ${NOTIFY_TYPES}
           and ev.recorded_at < now() - make_interval(secs => $3)
         order by ev.global_id
         limit $2`,
       [cur[0].position, batch, settleMs / 1000],
     )
-    for (const row of rows) await handle(client, row)
     if (rows.length) {
+      await consume(client, rows)
       await client.query(`update worker_cursors set position = $2, updated_at = now() where name = $1`, [CURSOR, rows[rows.length - 1].global_id])
     }
     await client.query("commit")
     return rows.length
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+/**
+ * Processes up to `batch` new lot events inline (no job queue). Used by tests and as a
+ * fallback; one failing event holds back the rest, so the worker uses the queue instead.
+ */
+export async function processLotEvents(pool: Pool, opts: { batch?: number; settleMs?: number } = {}): Promise<number> {
+  return takeEvents(pool, opts, async (client, rows) => {
+    for (const row of rows) await handle(client, row)
+  })
+}
+
+/**
+ * Queues one job per new lot event. The jobs are written in the same transaction as the
+ * cursor, so every event is queued exactly once even if the worker crashes mid-way.
+ */
+export async function enqueueLotEvents(
+  pool: Pool,
+  enqueue: (client: PoolClient, globalIds: string[]) => Promise<void>,
+  opts: { batch?: number; settleMs?: number } = {},
+): Promise<number> {
+  return takeEvents(pool, opts, (client, rows) => enqueue(client, rows.map((r) => r.global_id)))
+}
+
+/**
+ * Sends the notifications for one lot event (a queue job). Safe to retry: every
+ * notification has a dedupe key, so a retry never sends anything twice.
+ */
+export async function notifyLotEvent(pool: Pool, globalId: string): Promise<number> {
+  const client = await pool.connect()
+  try {
+    await client.query("begin")
+    const { rows } = await client.query<EventRow>(`select ${EVENT_COLUMNS} where ev.global_id = $1 and ev.type in ${NOTIFY_TYPES}`, [globalId])
+    const sent = rows.length ? await handle(client, rows[0]) : 0
+    await client.query("commit")
+    return sent
   } catch (error) {
     await client.query("rollback").catch(() => undefined)
     throw error
