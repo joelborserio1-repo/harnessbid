@@ -41,6 +41,7 @@ npm run dev:live-sale             # opens in 30 s; first lot closes in 20 min
 | Listings, photos, vet documents | `lib/listings.ts`, `app/dashboard/listings`, `app/api/listings`, `app/api/documents` |
 | Sale builder, catalogue | `lib/sales.ts`, `app/admin/sales`, `app/sale-events/[slug]` |
 | Watchlist, notifications | `lib/watchlist.ts`, `lib/notify`, `app/watchlist`, `app/account/notifications` |
+| Fees, settlement (buyers pay vendors directly) | `lib/fees.ts`, `lib/settlements.ts`, `app/account/{purchases,sales,payment-details}`, `app/admin/settlements`, `app/pricing` |
 | Database schema | `db/migrations` |
 | Old Supabase schema (reference only) | `legacy/supabase` |
 
@@ -57,5 +58,15 @@ throwaway one.
 
 ## Not built yet
 
-Real email sending (the worker prints emails), SMS and push alerts, payments and settlement,
-KYC, two-person approval for voids, and admin controls during a live sale.
+Real email sending (the worker prints emails), SMS and push alerts, card billing for
+HarnessBid's own fees (success fees are recorded and marked paid by staff), entry fees at
+sale entry, KYC, two-person approval for voids, and admin controls during a live sale.
+
+## How payment works (facilitator model)
+
+HarnessBid never receives or holds sale money. When a lot sells, the worker opens a
+settlement: the buyer sees the vendor's bank details in their account (never by email) and
+pays the vendor directly within 2 business days; the buyer marks it paid, the vendor
+confirms, then approves the HarnessWeb transfer. After the due time a vendor can report
+non-payment, which suspends the buyer's bidding on every sale. A change to a vendor's bank
+details takes effect after 48 hours. HarnessBid's tiered success fee is in `lib/fees.ts`.

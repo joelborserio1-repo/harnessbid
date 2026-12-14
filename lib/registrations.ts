@@ -39,6 +39,8 @@ export async function requestRegistration(pool: Pool, r: RegistrationRequest): P
   if (!Number.isInteger(r.requestedLimitCents) || r.requestedLimitCents < 1_000_00) {
     throw new RegistrationError("Request a bidding limit of at least A$1,000")
   }
+  const suspended = await pool.query(`select 1 from bidder_suspensions where user_id = $1 and lifted_at is null limit 1`, [r.userId])
+  if (suspended.rowCount) throw new RegistrationError("Your bidding is suspended because a sale wasn't paid for. Contact HarnessBid support.")
   const sale = await pool.query<{ status: string }>(`select status from sale_events where id = $1`, [r.saleId])
   if (!sale.rows[0]) throw new RegistrationError("Sale not found")
   if (!["scheduled", "live"].includes(sale.rows[0].status)) throw new RegistrationError("Registration for this sale is closed")

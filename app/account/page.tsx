@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { AlertTriangle, Bell, Gavel, Heart, ShieldCheck, Store } from "lucide-react"
+import { AlertTriangle, Bell, Gavel, Heart, Landmark, ShieldCheck, ShoppingBag, Store } from "lucide-react"
 import { SignOutButton } from "@/components/auth/sign-out-button"
 import { PageFrame, PageHero } from "@/components/static-pages"
 import { Badge } from "@/components/ui/badge"
@@ -112,7 +112,11 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                 <p>
                   Selling as <strong>{seller.displayName}</strong>. {seller.horseCount} horse{seller.horseCount === 1 ? "" : "s"} listed.
                 </p>
-                <Button asChild variant="outline"><Link href="/dashboard/listings">Your listings</Link></Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild variant="outline"><Link href="/dashboard/listings">Your listings</Link></Button>
+                  <Button asChild variant="outline"><Link href="/account/sales">Sales</Link></Button>
+                  <Button asChild variant="outline"><Link href="/account/payment-details"><Landmark className="mr-1 h-4 w-4" /> Payment details</Link></Button>
+                </div>
               </div>
             ) : (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -126,6 +130,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <Card>
           <CardContent className="grid gap-2 p-5">
             <Button asChild variant="ghost" className="justify-start"><Link href="/watchlist"><Heart className="mr-2 h-4 w-4" /> Watchlist</Link></Button>
+            <Button asChild variant="ghost" className="justify-start"><Link href="/account/purchases"><ShoppingBag className="mr-2 h-4 w-4" /> Purchases</Link></Button>
             <Button asChild variant="ghost" className="justify-start"><Link href="/account/notifications"><Bell className="mr-2 h-4 w-4" /> Notifications</Link></Button>
             {user.role === "admin" && (
               <Button asChild variant="ghost" className="justify-start"><Link href="/admin"><ShieldCheck className="mr-2 h-4 w-4" /> Admin</Link></Button>
