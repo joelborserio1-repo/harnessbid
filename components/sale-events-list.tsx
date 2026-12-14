@@ -66,7 +66,8 @@ export function SaleEventsList({ events }: { events: SellerSaleEvent[] }) {
           ) : (
             <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
               {events.map((event) => (
-                <Card key={event.id} className="h-full overflow-hidden border-border/70 card-hover">
+                <Link key={event.id} href={`/sale-events/${event.slug}`} className="block h-full">
+                <Card className="h-full overflow-hidden border-border/70 card-hover">
                   <div className="relative aspect-[16/9] overflow-hidden">
                     <Image src={event.image} alt={event.name} fill className="object-cover" />
                     <Badge className="absolute left-3 top-3 bg-primary text-primary-foreground">
@@ -84,6 +85,7 @@ export function SaleEventsList({ events }: { events: SellerSaleEvent[] }) {
                     </div>
                   </CardContent>
                 </Card>
+                </Link>
               ))}
             </div>
           )}

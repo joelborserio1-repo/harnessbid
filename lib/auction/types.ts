@@ -26,7 +26,7 @@ export interface LotConfig {
   vendorId: string
 }
 
-export type LotStatus = "scheduled" | "open" | "paused" | "closed"
+export type LotStatus = "scheduled" | "open" | "paused" | "closed" | "withdrawn"
 export type LotOutcome = "sold" | "passed_in"
 
 export interface LotState {
@@ -61,6 +61,8 @@ export type Command =
   | { type: "pause"; actorId: string; reason: string }
   | { type: "resume"; actorId: string; reason: string }
   | { type: "close" }
+  /** Before opening only (SAL-4); after opening needs the two-person void flow. */
+  | { type: "withdraw"; actorId: string; reason: string }
 
 export type RejectReason =
   | "lot_not_open"
@@ -93,6 +95,7 @@ export type LotEvent =
     })
   | (EventBase & { type: "bid_rejected"; bidderId: string; maxCents: Cents; reason: RejectReason })
   | (EventBase & { type: "lot_extended"; closesAt: EpochMs })
+  | (EventBase & { type: "lot_withdrawn"; actorId: string; reason: string })
   | (EventBase & { type: "lot_paused"; actorId: string; reason: string })
   | (EventBase & { type: "lot_resumed"; actorId: string; reason: string; closesAt: EpochMs })
   | (EventBase & {

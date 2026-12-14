@@ -38,7 +38,7 @@ export class IdempotencyConflictError extends Error {
 }
 
 export async function createEngineLot(
-  pool: Pool,
+  pool: Pool | PoolClient,
   input: { config: LotConfig; opensAt: EpochMs; closesAt: EpochMs; saleEventId?: string | null; tenantId?: string | null },
 ): Promise<LotState> {
   const state = createLot(input.config, input.opensAt, input.closesAt)
@@ -213,6 +213,7 @@ function actorOf(event: LotEvent): string | null {
       return event.bidderId
     case "lot_paused":
     case "lot_resumed":
+    case "lot_withdrawn":
       return event.actorId
     default:
       return null

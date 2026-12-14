@@ -41,6 +41,7 @@ export type HorseAuctionCard = {
   verified: boolean
   bids: number
   endTime: string
+  lotNumber?: number
 }
 
 type SellerSummary = {
@@ -268,6 +269,7 @@ function toCard(r: LotRow): HorseAuctionCard {
     seller: r.display_name,
     verified: r.verification_status === "verified",
     bids: r.state?.bidCount ?? 0,
+    lotNumber: r.lot_number,
     endTime: closed ? "Closed" : r.state?.status === "scheduled" || !r.state ? `Lot ${r.lot_number}` : timeLeft(lotCloses(r)),
   }
 }

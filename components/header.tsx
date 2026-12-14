@@ -60,7 +60,7 @@ const otherCategories = [
 export function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const router = useRouter()
-  const { data: session } = authClient.useSession()
+  const { data: session, isPending } = authClient.useSession()
   const user = session?.user
   const isAdmin = (user as { role?: string } | undefined)?.role === "admin"
   async function signOut() {
@@ -194,6 +194,8 @@ export function Header() {
                   <DropdownMenuItem onSelect={signOut}>Sign out</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            ) : isPending ? (
+              <div className="h-9 w-40" aria-hidden />
             ) : (
               <>
                 <Link href="/login">

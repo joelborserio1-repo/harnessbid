@@ -9,6 +9,7 @@ import { getPool } from "../lib/db/pool"
 import { pgNotifyPublisher, relayOutbox } from "../lib/auction/relay"
 import { runScheduler } from "../lib/auction/scheduler"
 import { logTransport, sendPendingEmails } from "../lib/notify/send"
+import { syncSaleStatuses } from "../lib/sales"
 
 const TICK_MS = Number(process.env.WORKER_TICK_MS ?? 500)
 
@@ -28,6 +29,7 @@ async function main() {
         }
       },
     },
+    { name: "sale-status", every: 4, run: () => syncSaleStatuses(pool) },
     { name: "email", every: 4, run: () => sendPendingEmails(pool, logTransport) },
   ]
 

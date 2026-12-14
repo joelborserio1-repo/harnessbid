@@ -100,6 +100,12 @@ export function decide(state: LotState, command: Command, now: EpochMs): Decisio
       ])
     }
 
+    case "withdraw": {
+      if (state.status !== "scheduled") return reject("lot_not_open")
+      if (!command.reason.trim()) return reject("invalid_amount")
+      return accept([{ type: "lot_withdrawn", seq: next(), at: now, actorId: command.actorId, reason: command.reason.trim() }])
+    }
+
     case "place_bid":
       return decideBid(state, command.bidder, command.maxCents, now)
   }
@@ -242,6 +248,8 @@ export function evolve(state: LotState, event: LotEvent): LotState {
       return { ...base, status: "open", pausedAt: null, closesAt: event.closesAt }
     case "lot_closed":
       return { ...base, status: "closed", outcome: event.outcome }
+    case "lot_withdrawn":
+      return { ...base, status: "withdrawn" }
   }
 }
 
@@ -308,6 +316,8 @@ function commandFor(event: LotEvent): Command | null {
       return { type: "resume", actorId: event.actorId, reason: event.reason }
     case "lot_closed":
       return { type: "close" }
+    case "lot_withdrawn":
+      return { type: "withdraw", actorId: event.actorId, reason: event.reason }
     case "lot_extended":
       return null
   }

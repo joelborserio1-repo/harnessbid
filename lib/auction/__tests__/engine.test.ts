@@ -208,6 +208,21 @@ describe("closing and soft close", () => {
   })
 })
 
+describe("withdrawal (SAL-4)", () => {
+  it("withdraws before opening with a reason, and the lot can then never open or take bids", () => {
+    const s = lot()
+    expect(decide(s, { type: "withdraw", actorId: "admin", reason: " " }, T0 - MIN).ok).toBe(false)
+    const w = run(s, { type: "withdraw", actorId: "admin", reason: "Vet issue" }, T0 - MIN).state
+    expect(w.status).toBe("withdrawn")
+    expect(decide(w, { type: "open" }, T0).ok).toBe(false)
+    expect(bid(w, "a", 2000).decision).toMatchObject({ ok: false, reason: "lot_not_open" })
+  })
+
+  it("cannot withdraw once open", () => {
+    expect(decide(openLot(), { type: "withdraw", actorId: "admin", reason: "Vet issue" }, T0 + MIN).ok).toBe(false)
+  })
+})
+
 describe("replay and audit", () => {
   function scenario() {
     const log: LotEvent[] = []
