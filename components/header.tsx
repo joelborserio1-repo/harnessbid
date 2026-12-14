@@ -1,10 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { authClient } from "@/lib/auth/client"
 import { 
+  Bell,
   Search, 
   User, 
   Heart, 
@@ -56,6 +57,44 @@ const otherCategories = [
   { name: "Memorabilia", icon: MoreHorizontal, href: "/marketplace/memorabilia" },
   { name: "Other", icon: Shirt, href: "/marketplace/other" },
 ]
+
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? ""
+
+/** Bell with the unread count; refreshed on navigation and every minute. */
+function NotificationBell() {
+  const pathname = usePathname()
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    let alive = true
+    const load = () =>
+      fetch(`${BASE}/api/notifications/unread`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : { count: 0 }))
+        .then((d: { count: number }) => alive && setCount(d.count))
+        .catch(() => undefined)
+    load()
+    const t = setInterval(load, 60_000)
+    // Fired by the notifications page after marking alerts read.
+    window.addEventListener("harnessbid:notifications", load)
+    return () => {
+      alive = false
+      clearInterval(t)
+      window.removeEventListener("harnessbid:notifications", load)
+    }
+  }, [pathname])
+  return (
+    <Button asChild variant="ghost" size="icon" className="relative text-primary-foreground/70 hover:text-primary-foreground hover:bg-primary-foreground/10">
+      <Link href="/account/notifications">
+        <Bell className="h-5 w-5" />
+        {count > 0 && (
+          <span className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-accent px-1 text-[10px] font-semibold leading-4 text-accent-foreground">
+            {count > 99 ? "99+" : count}
+          </span>
+        )}
+        <span className="sr-only">{count ? `Notifications, ${count} unread` : "Notifications"}</span>
+      </Link>
+    </Button>
+  )
+}
 
 export function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
@@ -175,6 +214,7 @@ export function Header() {
                 <span className="sr-only">Watchlist</span>
               </Link>
             </Button>
+            {user && <NotificationBell />}
             {user ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

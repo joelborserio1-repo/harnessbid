@@ -8,6 +8,7 @@
 import { getPool } from "../lib/db/pool"
 import { pgNotifyPublisher, relayOutbox } from "../lib/auction/relay"
 import { runScheduler } from "../lib/auction/scheduler"
+import { processLotEvents, sendClosingSoonAlerts } from "../lib/notify/lot-notifier"
 import { logTransport, sendPendingEmails } from "../lib/notify/send"
 import { syncSaleStatuses } from "../lib/sales"
 
@@ -29,6 +30,16 @@ async function main() {
         }
       },
     },
+    {
+      name: "notifier",
+      every: 2,
+      run: async () => {
+        while ((await processLotEvents(pool)) > 0) {
+          // Catch up on a backlog before sleeping.
+        }
+      },
+    },
+    { name: "closing-soon", every: 20, run: () => sendClosingSoonAlerts(pool) },
     { name: "sale-status", every: 4, run: () => syncSaleStatuses(pool) },
     { name: "email", every: 4, run: () => sendPendingEmails(pool, logTransport) },
   ]

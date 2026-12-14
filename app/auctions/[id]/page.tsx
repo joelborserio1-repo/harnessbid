@@ -4,6 +4,11 @@ import { AuctionListingDetail } from "@/components/listing-detail"
 import { EmptyStatePage } from "@/components/static-pages"
 import { Gavel } from "lucide-react"
 import { getHorseAuction } from "@/lib/data/catalogue"
+import { currentUser } from "@/lib/auth/server"
+import { getPool } from "@/lib/db/pool"
+import { bidHistory, lotViewer } from "@/lib/lot-viewer"
+
+export const dynamic = "force-dynamic"
 
 export default async function AuctionDetailPage({
   params,
@@ -39,11 +44,22 @@ export default async function AuctionDetailPage({
     )
   }
 
+  const user = await currentUser()
+  const [viewer, history] = await Promise.all([
+    lotViewer(getPool(), auction.data.id, user),
+    bidHistory(getPool(), auction.data.id, user?.id ?? null),
+  ])
+
   return (
     <div className="min-h-screen flex flex-col">
       <Header />
       <main className="flex-1 pb-20 lg:pb-0">
-        <AuctionListingDetail listing={auction.data} />
+        <AuctionListingDetail
+          listing={auction.data}
+          viewer={viewer}
+          history={history}
+          softCloseMs={auction.data.live?.softCloseMs ?? 120_000}
+        />
       </main>
       <Footer />
     </div>

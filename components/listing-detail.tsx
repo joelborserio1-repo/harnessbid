@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
+import { useRouter } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
 import { 
@@ -29,6 +30,9 @@ import { Separator } from "@/components/ui/separator"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { HorseAuctionDetail, MarketplaceDetail } from "@/lib/data/catalogue"
+import type { BidHistoryEntry, LotViewer } from "@/lib/lot-viewer"
+import { BidHistoryCard, LiveLotCard, MobileBidBar } from "@/components/auction/live-lot"
+import { type LotLive, useLotStream, useNow } from "@/components/auction/use-lot-stream"
 
 function formatCurrency(amount: number) {
   return new Intl.NumberFormat('en-AU', {
@@ -470,9 +474,80 @@ function SellerCard({ seller }: { seller: ReturnType<typeof toEquipmentListingVi
   )
 }
 
-export function AuctionListingDetail({ listing: listingData }: { listing: HorseAuctionDetail }) {
+export function AuctionListingDetail({
+  listing: listingData,
+  viewer,
+  history,
+  softCloseMs,
+}: {
+  listing: HorseAuctionDetail
+  viewer: LotViewer
+  history: BidHistoryEntry[]
+  softCloseMs: number
+}) {
   const listing = toAuctionListingView(listingData)
-  const [bidAmount, setBidAmount] = useState(listing.nextMinimumBid.toString())
+  const live = listingData.live
+  const initial: LotLive = live
+    ? {
+        lotId: live.lotId,
+        status: live.status,
+        outcome: live.outcome,
+        seq: live.seq,
+        closesAt: live.closesAt,
+        priceCents: live.priceCents,
+        minimumNextBidCents: live.minimumNextBidCents,
+        reserveMet: live.reserveMet,
+        bidCount: live.bidCount,
+      }
+    : {
+        lotId: listingData.id,
+        status: "scheduled",
+        outcome: null,
+        seq: 0,
+        closesAt: new Date(listingData.endsAt).getTime(),
+        priceCents: null,
+        minimumNextBidCents: Math.round(listingData.startingBid * 100),
+        reserveMet: null,
+        bidCount: 0,
+      }
+
+  // Server data (your position, bid history) is refreshed after live changes, at most
+  // every 1.5 s so a bidding war doesn't flood the server with page renders.
+  const router = useRouter()
+  const lastRefresh = useRef(0)
+  const pendingRefresh = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const refresh = useCallback(() => {
+    if (pendingRefresh.current) return
+    const wait = Math.max(0, 1500 - (Date.now() - lastRefresh.current))
+    pendingRefresh.current = setTimeout(() => {
+      pendingRefresh.current = null
+      lastRefresh.current = Date.now()
+      router.refresh()
+    }, wait)
+  }, [router])
+  useEffect(() => () => {
+    if (pendingRefresh.current) clearTimeout(pendingRefresh.current)
+  }, [])
+
+  const { lot, apply, connection, clockOffset } = useLotStream(initial, refresh)
+  const now = useNow(clockOffset)
+  const lotProps = {
+    title: listing.title,
+    lotNumber: listingData.lotNumber ?? 0,
+    opensAt: live?.opensAt ?? 0,
+    softCloseMs,
+    saleSlug: listingData.sale.slug,
+    lot,
+    viewer,
+    now,
+    connection,
+    watchers: listing.watchers,
+    views: listing.views,
+    onBidResult: (next: LotLive) => {
+      apply(next)
+      refresh()
+    },
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -482,9 +557,9 @@ export function AuctionListingDetail({ listing: listingData }: { listing: HorseA
           <nav className="flex items-center gap-2 text-sm text-muted-foreground">
             <Link href="/" className="hover:text-foreground">Home</Link>
             <ChevronDown className="h-4 w-4 rotate-[-90deg]" />
-            <Link href="/auctions" className="hover:text-foreground">Auctions</Link>
+            <Link href={`/sale-events/${listingData.sale.slug}`} className="hover:text-foreground truncate max-w-[160px]">{listingData.sale.name}</Link>
             <ChevronDown className="h-4 w-4 rotate-[-90deg]" />
-            <span className="text-foreground truncate max-w-[200px]">{listing.title}</span>
+            <span className="text-foreground truncate max-w-[200px]">Lot {listingData.lotNumber} · {listingData.name}</span>
           </nav>
         </div>
       </div>
@@ -495,9 +570,9 @@ export function AuctionListingDetail({ listing: listingData }: { listing: HorseA
           <div className="lg:col-span-2 space-y-8">
             <ImageGallery images={listing.images} />
 
-            {/* Auction Info - Mobile */}
-            <div className="lg:hidden">
-              <AuctionInfoCard listing={listing} bidAmount={bidAmount} setBidAmount={setBidAmount} />
+            {/* Live lot - Mobile */}
+            <div id="live-lot-mobile" className="lg:hidden scroll-mt-20">
+              <LiveLotCard {...lotProps} idSuffix="mobile" />
             </div>
 
             {/* Description */}
@@ -529,44 +604,13 @@ export function AuctionListingDetail({ listing: listingData }: { listing: HorseA
               </CardContent>
             </Card>
 
-            {/* Bid History */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="font-sora text-lg">Bid History</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {listing.bidHistory.length === 0 && (
-                    <div className="rounded-lg border border-border bg-secondary/50 p-5 text-center">
-                      <p className="font-medium text-foreground">Bid history is not public yet</p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Bidding writes and history display remain disabled until the live auction workflow is connected.
-                      </p>
-                    </div>
-                  )}
-                  {listing.bidHistory.map((bid, index) => (
-                    <div key={index} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
-                          <Users className="h-4 w-4 text-primary" />
-                        </div>
-                        <div>
-                          <p className="font-medium text-foreground">{bid.bidder}</p>
-                          <p className="text-xs text-muted-foreground">{bid.time}</p>
-                        </div>
-                      </div>
-                      <p className="font-semibold text-foreground">{formatCurrency(bid.amount)}</p>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
+            <BidHistoryCard history={history} bidCount={lot.bidCount} />
           </div>
 
           {/* Right Column - Sticky Sidebar */}
           <div className="hidden lg:block">
             <div className="sticky top-20 space-y-6">
-              <AuctionInfoCard listing={listing} bidAmount={bidAmount} setBidAmount={setBidAmount} />
+              <LiveLotCard {...lotProps} idSuffix="desktop" />
               <SellerCard seller={listing.seller} />
             </div>
           </div>
@@ -578,127 +622,7 @@ export function AuctionListingDetail({ listing: listingData }: { listing: HorseA
         </div>
       </div>
 
-      {/* Mobile Sticky CTA */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-card border-t border-border p-4 z-40">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm text-muted-foreground">Current Bid</p>
-            <p className="text-2xl font-bold text-foreground">{formatCurrency(listing.currentBid)}</p>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" size="icon">
-              <Heart className="h-5 w-5" />
-            </Button>
-            <Button className="bg-accent text-accent-foreground hover:bg-accent/90 px-6">
-              Bidding Disabled
-            </Button>
-          </div>
-        </div>
-      </div>
+      <MobileBidBar lot={lot} viewer={viewer} />
     </div>
-  )
-}
-
-function AuctionInfoCard({ 
-  listing, 
-  bidAmount, 
-  setBidAmount 
-}: { 
-  listing: ReturnType<typeof toAuctionListingView>
-  bidAmount: string
-  setBidAmount: (value: string) => void
-}) {
-  return (
-    <Card className="overflow-hidden">
-      {/* Auction Header */}
-      <div className="bg-primary p-4">
-        <div className="flex items-center justify-between mb-2">
-          <Badge className="bg-accent text-accent-foreground">
-            <Gavel className="mr-1 h-3 w-3" />
-            Live Auction
-          </Badge>
-          {listing.reserveMet && (
-            <Badge variant="secondary" className="bg-green-500/20 text-green-600">
-              Reserve Met
-            </Badge>
-          )}
-        </div>
-        <h1 className="font-sora text-xl font-semibold text-primary-foreground">
-          {listing.title}
-        </h1>
-      </div>
-
-      <CardContent className="p-6">
-        <div className="space-y-6">
-          {/* Countdown */}
-          <div>
-            <p className="text-sm text-muted-foreground mb-2 flex items-center gap-1">
-              <Timer className="h-4 w-4" />
-              Auction Ends In
-            </p>
-            <CountdownTimer endTime={listing.endTime} />
-          </div>
-
-          <Separator />
-
-          {/* Current Bid */}
-          <div className="text-center">
-            <p className="text-sm text-muted-foreground mb-1">Current Bid</p>
-            <p className="text-4xl font-bold text-foreground">{formatCurrency(listing.currentBid)}</p>
-            <p className="text-sm text-muted-foreground mt-1">{listing.bids} bids</p>
-          </div>
-
-          <Separator />
-
-          {/* Bidding placeholder */}
-          <div>
-            <p className="text-sm text-muted-foreground mb-2">
-              Enter {formatCurrency(listing.nextMinimumBid)} or more
-            </p>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
-                <Input
-                  type="number"
-                  value={bidAmount}
-                  onChange={(e) => setBidAmount(e.target.value)}
-                  className="pl-7"
-                  disabled
-                />
-              </div>
-              <Button className="bg-accent text-accent-foreground hover:bg-accent/90" disabled>
-                Bidding Disabled
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground mt-2">
-              Bid increment: {formatCurrency(listing.bidIncrement)}
-            </p>
-          </div>
-
-          <div className="flex gap-2">
-            <Button variant="outline" className="flex-1">
-              <Heart className="mr-2 h-4 w-4" />
-              Watch
-            </Button>
-            <Button variant="outline" size="icon">
-              <Share2 className="h-5 w-5" />
-            </Button>
-          </div>
-
-          <div className="flex items-center gap-4 text-sm text-muted-foreground">
-            <span>{listing.views} views</span>
-            <span>{listing.watchers} watching</span>
-          </div>
-
-          <div className="flex items-center gap-2 p-3 bg-secondary rounded-md">
-            <Shield className="h-5 w-5 text-accent" />
-            <div className="text-sm">
-              <p className="font-medium text-foreground">Buyer Protection</p>
-              <p className="text-muted-foreground">Escrow payments & verification</p>
-            </div>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
   )
 }

@@ -79,6 +79,7 @@ export type LiveLot = {
   minimumNextBidCents: number
   reserveMet: boolean | null
   bidCount: number
+  softCloseMs: number
 }
 
 export type HorseAuctionDetail = HorseAuctionCard &
@@ -303,6 +304,7 @@ export function liveLot(r: { id: string; lot_number: number; start_cents: string
     minimumNextBidCents: minimumNextBid(s),
     reserveMet: s.config.reserveCents === null ? null : reserveMet(s),
     bidCount: s.bidCount,
+    softCloseMs: s.config.softCloseMs,
   }
 }
 
@@ -324,6 +326,18 @@ export async function getHorseAuctions(limit = 24): Promise<QueryResult<HorseAuc
 export async function getSaleLots(saleId: string): Promise<HorseAuctionCard[]> {
   const { rows } = await getPool().query<LotRow>(`${LOT_SELECT} where l.sale_event_id = $1 and ${PUBLIC_LOT} order by l.lot_number`, [saleId])
   return rows.map(toCard)
+}
+
+export type WatchedLot = HorseAuctionCard & { saleName: string; saleSlug: string; status: LotState["status"] | "scheduled" }
+
+/** Lots the user watches, soonest to close first; finished lots last. */
+export async function getWatchedLots(userId: string): Promise<WatchedLot[]> {
+  const { rows } = await getPool().query<LotRow & { watched_at: Date }>(
+    `select * from (${LOT_SELECT} join watchlist wl on wl.lot_id = l.id and wl.user_id = $1) x
+      order by (x.state->>'status') in ('closed', 'withdrawn'), (x.state->>'closesAt')::bigint nulls last`,
+    [userId],
+  )
+  return rows.map((r) => ({ ...toCard(r), saleName: r.sale_name, saleSlug: r.sale_slug, status: r.state?.status ?? "scheduled" }))
 }
 
 export async function getHorseAuction(identifier: string): Promise<QueryResult<HorseAuctionDetail | null>> {

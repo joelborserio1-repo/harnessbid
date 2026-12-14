@@ -14,7 +14,8 @@
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
     "user:admin": "tsx --env-file-if-exists=.env.local scripts/make-admin.ts",
-    "dev:totp": "tsx --env-file-if-exists=.env.local scripts/dev-totp.ts"
+    "dev:totp": "tsx --env-file-if-exists=.env.local scripts/dev-totp.ts",
+    "dev:live-sale": "tsx --env-file-if-exists=.env.local scripts/dev-live-sale.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
