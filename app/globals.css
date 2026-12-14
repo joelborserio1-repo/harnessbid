@@ -229,3 +229,9 @@
 .animate-pulse-gold {
   animation: pulse-gold 2s ease-in-out infinite;
 }
+
+/* Brand display face: the serif of the HARNESSBID wordmark (Cinzel, via next/font). */
+.font-display {
+  font-family: var(--font-cinzel), Georgia, serif;
+  letter-spacing: 0.02em;
+}

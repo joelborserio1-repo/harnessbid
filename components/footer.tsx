@@ -1,13 +1,5 @@
 import Link from "next/link"
-import { 
-  Facebook, 
-  Twitter, 
-  Instagram, 
-  Youtube,
-  Mail,
-  Phone,
-  MapPin
-} from "lucide-react"
+import { Mail } from "lucide-react"
 
 const footerLinks = {
   horses: [
@@ -39,12 +31,6 @@ const footerLinks = {
   ],
 }
 
-const socialLinks = [
-  { name: "Facebook", icon: Facebook, href: "https://harnesslink.com" },
-  { name: "Twitter", icon: Twitter, href: "https://harnesslink.com" },
-  { name: "Instagram", icon: Instagram, href: "https://harnesslink.com" },
-  { name: "YouTube", icon: Youtube, href: "https://harnesslink.com" },
-]
 
 export function Footer() {
   const homeHref = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/`
@@ -145,37 +131,13 @@ export function Footer() {
 
         {/* Social & Contact */}
         <div className="mt-12 pt-8 border-t border-primary-foreground/10">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-            {/* Social Links */}
-            <div className="flex gap-3">
-              {socialLinks.map((social) => (
-                <a
-                  key={social.name}
-                  href={social.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="p-2 rounded-md bg-primary-foreground/10 hover:bg-primary-foreground/20 transition-colors"
-                  aria-label={social.name}
-                >
-                  <social.icon className="h-4 w-4" />
-                </a>
-              ))}
-            </div>
-            
+          <div className="flex flex-col md:flex-row items-center justify-center gap-6">
             {/* Contact Info */}
             <div className="flex flex-wrap gap-6 justify-center text-sm text-primary-foreground/70">
               <a href="mailto:support@harnessbid.com" className="flex items-center gap-2 hover:text-primary-foreground transition-colors">
                 <Mail className="h-4 w-4" />
                 support@harnessbid.com
               </a>
-              <a href="tel:+1800000000" className="flex items-center gap-2 hover:text-primary-foreground transition-colors">
-                <Phone className="h-4 w-4" />
-                1-800-HARNESS
-              </a>
-              <span className="flex items-center gap-2">
-                <MapPin className="h-4 w-4" />
-                Global
-              </span>
             </div>
           </div>
         </div>

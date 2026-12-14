@@ -1,5 +1,5 @@
 /**
- * Public catalogue reads (server-side, Postgres). Replaces the old Supabase queries
+ * Public catalogue reads (server-side, Postgres). Replaces the old prototype's queries
  * and returns the same shapes the existing page components use. Money in these view
  * models is whole dollars (AUD) for display; the engine itself works in cents.
  */
@@ -113,6 +113,8 @@ export type SellerSaleEvent = {
   image: string
   startsAt: string | null
   endsAt: string | null
+  firstCloseAt: string | null
+  lotCount: number
 }
 
 export type SellerStorefront = {
@@ -430,6 +432,8 @@ function toSaleEvent(r: SaleRow): SellerSaleEvent {
     image: mediaUrl(r.hero_image_key),
     startsAt: r.opens_at ? new Date(r.opens_at).toISOString() : null,
     endsAt: r.last_close_ms ? new Date(Number(r.last_close_ms)).toISOString() : r.first_close_at ? new Date(r.first_close_at).toISOString() : null,
+    firstCloseAt: r.first_close_at ? new Date(r.first_close_at).toISOString() : null,
+    lotCount: r.lot_count,
   }
 }
 

@@ -14,12 +14,12 @@ const cinzel = Cinzel({
   subsets: ["latin"],
   variable: '--font-cinzel',
   display: 'swap',
-  weight: ['700'],
+  weight: ['400', '600', '700'],
 })
 
 export const metadata: Metadata = {
-  title: 'HarnessBid | Premium Harness Racing Marketplace & Auctions',
-  description: 'The global marketplace for harness racing horses, equipment, and services. Buy, sell, and auction with trusted industry professionals worldwide.',
+  title: 'HarnessBid | Standardbred auctions online',
+  description: 'Timed online auctions for standardbred pacers and trotters, with approved bidders, protected reserves and soft-close bidding. Plus a marketplace for harness racing gear.',
   generator: 'HarnessBid',
   keywords: ['harness racing', 'horse auctions', 'standardbred', 'racing equipment', 'bloodstock', 'trotters', 'pacers'],
   icons: {

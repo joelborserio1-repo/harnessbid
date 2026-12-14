@@ -1,500 +1,309 @@
-"use client"
-
 import Link from "next/link"
-import Image from "next/image"
-import { 
-  Search, 
-  MapPin, 
-  Heart,
-  ChevronRight,
-  ArrowRight,
-  Shield,
-  Truck,
-  CreditCard,
-  Headphones,
-  Gavel,
-  BadgeCheck,
-  ShoppingBag
-} from "lucide-react"
+import { ArrowRight, CalendarDays, FileText, Gavel, ShieldCheck, Timer, UserCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Badge } from "@/components/ui/badge"
-import { Card, CardContent } from "@/components/ui/card"
-import type { HorseAuctionCard, MarketplaceCard, MarketplaceCategory } from "@/lib/data/catalogue"
+import type { HorseAuctionCard, MarketplaceCategory, SellerSaleEvent } from "@/lib/data/catalogue"
+import { formatSaleTime } from "@/lib/time"
 
 const assetPath = (path: string) => `${process.env.NEXT_PUBLIC_BASE_PATH || ""}${path}`
+const aud = (dollars: number) => `A$${dollars.toLocaleString("en-AU", { maximumFractionDigits: 0 })}`
+const TZ = "Australia/Sydney"
 
-const enterpriseSellers = [
-  { name: "APG", logo: assetPath("/placeholder.svg?text=APG"), href: "/sellers/apg" },
-  { name: "Nutrien", logo: assetPath("/placeholder.svg?text=Nutrien"), href: "/sellers/nutrien" },
-  { name: "Tattersalls", logo: assetPath("/placeholder.svg?text=Tattersalls"), href: "/sellers/tattersalls" },
-  { name: "Lexington Selected", logo: assetPath("/placeholder.svg?text=LEX"), href: "/sellers/lexington-selected" },
+function dayParts(iso: string | null) {
+  if (!iso) return null
+  const d = new Date(iso)
+  const part = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-AU", { timeZone: TZ, ...o }).format(d)
+  return { weekday: part({ weekday: "short" }), day: part({ day: "numeric" }), month: part({ month: "short" }) }
+}
+
+/** Small gold rule with a label, used above section headings. */
+function Eyebrow({ children, light }: { children: React.ReactNode; light?: boolean }) {
+  return (
+    <p className={`flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.2em] ${light ? "text-accent" : "text-accent-foreground/70"}`}>
+      <span className="h-px w-8 bg-accent" aria-hidden />
+      {children}
+    </p>
+  )
+}
+
+function SectionHeading({ eyebrow, title, action }: { eyebrow: string; title: string; action?: { label: string; href: string } }) {
+  return (
+    <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <Eyebrow>{eyebrow}</Eyebrow>
+        <h2 className="font-display mt-3 text-2xl font-semibold text-primary sm:text-3xl">{title}</h2>
+      </div>
+      {action && (
+        <Link href={action.href} className="group inline-flex items-center gap-1 text-sm font-semibold text-primary hover:text-primary/80">
+          {action.label} <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+        </Link>
+      )}
+    </div>
+  )
+}
+
+function saleTiming(sale: SellerSaleEvent) {
+  if (sale.status === "live") return sale.endsAt ? `Bidding open · last lot closes ${formatSaleTime(sale.endsAt)}` : "Bidding open"
+  if (sale.status === "scheduled") return sale.startsAt ? `Bidding opens ${formatSaleTime(sale.startsAt)}` : "Dates to be announced"
+  return sale.endsAt ? `Closed ${formatSaleTime(sale.endsAt)}` : "Closed"
+}
+
+function StatusPill({ status }: { status: string }) {
+  if (status === "live") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-accent-foreground">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" aria-hidden /> Bidding open
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex rounded-full border border-current/30 px-2.5 py-0.5 text-xs font-semibold">
+      {status === "scheduled" ? "Upcoming" : "Closed"}
+    </span>
+  )
+}
+
+export function HeroSection({ featured }: { featured: SellerSaleEvent | null }) {
+  return (
+    <section className="relative isolate overflow-hidden bg-primary text-primary-foreground">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={assetPath("/thekingman.jpg")}
+        alt=""
+        className="absolute inset-0 -z-10 h-full w-full object-cover object-[70%_center]"
+      />
+      {/* Navy wash: solid behind the words, opening up to the photo on the right. */}
+      <div className="absolute inset-0 -z-10 bg-gradient-to-b from-primary/95 via-primary/85 to-primary/70 lg:bg-gradient-to-r lg:from-primary lg:via-primary/90 lg:to-primary/30" aria-hidden />
+
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-[1.25fr_1fr] lg:items-center lg:px-8 lg:py-28">
+        <div className="max-w-2xl">
+          <Eyebrow light>Standardbred auctions online</Eyebrow>
+          <h1 className="font-display mt-5 text-4xl font-semibold leading-[1.1] sm:text-5xl lg:text-6xl">
+            The sale ring,
+            <span className="block text-accent">online.</span>
+          </h1>
+          <p className="mt-6 max-w-xl text-lg leading-relaxed text-primary-foreground/85">
+            Timed auctions for pacers and trotters, run the way a sale should be. Every bidder is approved before they bid,
+            reserves are protected, and a late bid extends the close.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button asChild size="lg" className="bg-accent text-accent-foreground hover:bg-accent/90">
+              <Link href="/sale-events">View sales</Link>
+            </Button>
+            <Button asChild size="lg" variant="outline" className="border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
+              <Link href="/sell/horse">Sell a horse</Link>
+            </Button>
+          </div>
+        </div>
+
+        {featured && (
+          <Link
+            href={`/sale-events/${featured.slug}`}
+            className="group block rounded-lg border border-primary-foreground/15 bg-primary/70 p-6 backdrop-blur-sm transition hover:border-accent/60"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">{featured.status === "live" ? "Now selling" : "Next sale"}</p>
+              <StatusPill status={featured.status} />
+            </div>
+            <p className="font-display mt-4 text-2xl font-semibold">{featured.name}</p>
+            <p className="mt-2 text-sm text-primary-foreground/75">{featured.lotCount} {featured.lotCount === 1 ? "lot" : "lots"}</p>
+            <div className="mt-5 space-y-2 border-t border-primary-foreground/15 pt-4 text-sm text-primary-foreground/85">
+              {featured.startsAt && (
+                <p className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-accent" /> Opens {formatSaleTime(featured.startsAt)}</p>
+              )}
+              {featured.firstCloseAt && (
+                <p className="flex items-center gap-2"><Timer className="h-4 w-4 text-accent" /> First lot closes {formatSaleTime(featured.firstCloseAt)}</p>
+              )}
+            </div>
+            <p className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-accent">
+              View catalogue <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            </p>
+          </Link>
+        )}
+      </div>
+    </section>
+  )
+}
+
+export function SalesSection({ sales }: { sales: SellerSaleEvent[] }) {
+  return (
+    <section className="bg-background py-16 sm:py-20">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <SectionHeading eyebrow="Sale calendar" title="Current and upcoming sales" action={{ label: "All sales", href: "/sale-events" }} />
+        {sales.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-card p-8 text-center">
+            <p className="font-display text-lg font-semibold text-primary">No sales are scheduled right now</p>
+            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+              Vendors can enter horses now; we&apos;ll catalogue them for the next sale.
+            </p>
+            <Button asChild className="mt-5 bg-primary text-primary-foreground hover:bg-primary/90">
+              <Link href="/sell/horse">Enter a horse</Link>
+            </Button>
+          </div>
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-3">
+            {sales.map((sale) => {
+              const when = dayParts(sale.status === "live" ? sale.firstCloseAt : sale.startsAt)
+              return (
+                <Link
+                  key={sale.id}
+                  href={`/sale-events/${sale.slug}`}
+                  className="group flex overflow-hidden rounded-lg border border-border bg-card transition hover:border-accent hover:shadow-md"
+                >
+                  <div className="flex w-24 shrink-0 flex-col items-center justify-center bg-primary px-2 py-5 text-primary-foreground">
+                    {when ? (
+                      <>
+                        <span className="text-xs uppercase tracking-widest text-accent">{when.weekday}</span>
+                        <span className="font-display text-4xl font-semibold leading-none">{when.day}</span>
+                        <span className="mt-1 text-xs uppercase tracking-widest">{when.month}</span>
+                      </>
+                    ) : (
+                      <CalendarDays className="h-6 w-6 text-accent" />
+                    )}
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-col p-5">
+                    <div className="text-primary"><StatusPill status={sale.status} /></div>
+                    <h3 className="font-display mt-3 text-lg font-semibold text-primary group-hover:underline">{sale.name}</h3>
+                    <p className="mt-1 text-sm text-muted-foreground">{saleTiming(sale)}</p>
+                    <p className="mt-auto pt-4 text-sm font-medium text-foreground">
+                      {sale.lotCount} {sale.lotCount === 1 ? "lot" : "lots"} · <span className="text-primary">Catalogue</span>
+                    </p>
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+export function LotsSection({ lots }: { lots: HorseAuctionCard[] }) {
+  if (lots.length === 0) return null
+  return (
+    <section className="border-t border-border bg-secondary/40 py-16 sm:py-20">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <SectionHeading eyebrow="In the catalogue" title="Lots closing soon" action={{ label: "All lots", href: "/auctions" }} />
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {lots.map((lot) => {
+            const pedigree = lot.title.split(" - ")[1]
+            const timing = lot.endTime === "Closed" ? "Closed" : lot.endTime.startsWith("Lot") ? "Upcoming" : `Closes in ${lot.endTime}`
+            return (
+              <Link key={lot.id} href={`/auctions/${lot.id}`} className="group overflow-hidden rounded-lg border border-border bg-card transition hover:border-accent hover:shadow-md">
+                <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={lot.image} alt={lot.name} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
+                  <span className="font-display absolute left-0 top-4 bg-primary px-3 py-1 text-sm font-semibold text-primary-foreground">
+                    Lot {lot.lotNumber}
+                  </span>
+                  <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded bg-primary/90 px-2 py-1 text-xs font-medium text-primary-foreground">
+                    <Timer className="h-3.5 w-3.5 text-accent" /> {timing}
+                  </span>
+                </div>
+                <div className="p-5">
+                  <h3 className="text-lg font-semibold text-primary">{lot.name}</h3>
+                  {pedigree && <p className="mt-0.5 text-sm text-muted-foreground">{pedigree}</p>}
+                  <div className="mt-4 flex items-end justify-between border-t border-border pt-3">
+                    <div>
+                      <p className="text-xs uppercase tracking-wider text-muted-foreground">{lot.bids ? "Current bid" : "Opening bid"}</p>
+                      <p className="text-xl font-semibold tabular-nums text-foreground">{aud(lot.currentBid)}</p>
+                    </div>
+                    <p className="text-right text-sm text-muted-foreground">
+                      {lot.bids} {lot.bids === 1 ? "bid" : "bids"}
+                      <span className="block text-xs">{lot.location}</span>
+                    </p>
+                  </div>
+                </div>
+              </Link>
+            )
+          })}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+const STEPS = [
+  { icon: UserCheck, title: "Register for the sale", body: "Verify your account with an authenticator app and request a bidding limit. We approve bidders before the sale opens." },
+  { icon: FileText, title: "Study the catalogue", body: "Photos, pedigree and race record for every lot. Approved bidders can open the vet reports and x-rays." },
+  { icon: Gavel, title: "Bid your maximum", body: "We bid for you only as much as needed to keep you in front. A bid in the final minutes extends the close." },
+  { icon: ShieldCheck, title: "Settle under the conditions", body: "If you win, payment and collection follow the sale's published conditions. Reserves are never shown." },
 ]
 
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat('en-AU', {
-    style: 'currency',
-    currency: 'AUD',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount)
-}
-
-export function HeroSection() {
+export function HowItWorks() {
   return (
-    <section className="relative overflow-hidden">
-      {/* Background Image */}
-      <div className="absolute inset-0">
-        <Image
-          src={assetPath("/thekingman.jpg")}
-          alt="Harness Racing"
-          fill
-          className="object-cover"
-          priority
-        />
-        <div className="absolute inset-0 bg-primary opacity-30" />
-      </div>
-
-      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-20 lg:py-32">
-        <div className="text-center max-w-4xl mx-auto">
-          <Badge className="mb-6 bg-accent/20 text-accent hover:bg-accent/20 border-accent/30 font-sans text-xs uppercase tracking-wider">
-            The Global Harness Racing Marketplace
-          </Badge>
-          
-          <h1 className="font-sora text-4xl sm:text-5xl lg:text-7xl font-semibold tracking-tight text-primary-foreground mb-6 text-balance">
-            Where Champions
-            <span className="block text-accent mt-2">Change Hands</span>
-          </h1>
-          
-          <p className="text-lg sm:text-xl text-primary-foreground/80 mb-8 max-w-2xl mx-auto leading-relaxed">
-            Premium auctions for standardbred horses and a marketplace for racing equipment, vehicles, and professional services. Trusted by industry leaders worldwide.
-          </p>
-
-          {/* Search Bar */}
-          <div className="max-w-2xl mx-auto mb-8">
-            <div className="relative flex gap-2 bg-card rounded-lg p-2 shadow-2xl">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-                <Input 
-                  type="search" 
-                  placeholder="Search horses, equipment, services..." 
-                  className="pl-10 border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 text-foreground placeholder:text-muted-foreground"
-                />
+    <section className="bg-primary py-16 text-primary-foreground sm:py-20">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <Eyebrow light>For buyers</Eyebrow>
+        <h2 className="font-display mt-3 text-2xl font-semibold sm:text-3xl">How a HarnessBid sale works</h2>
+        <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map((s, i) => (
+            <li key={s.title} className="border-t border-accent/50 pt-5">
+              <div className="flex items-center gap-3">
+                <span className="font-display text-3xl font-semibold text-accent">{i + 1}</span>
+                <s.icon className="h-5 w-5 text-primary-foreground/60" aria-hidden />
               </div>
-              <Button className="bg-primary text-primary-foreground hover:bg-primary/90 px-6">
-                Search
-              </Button>
-            </div>
-          </div>
-
-          {/* Quick Links */}
-          <div className="flex flex-wrap justify-center gap-6 text-sm">
-            <Link href="/auctions" className="font-medium text-primary-foreground/85 hover:text-accent transition-colors flex items-center gap-2">
-              <Gavel className="h-4 w-4" />
-              Horse Auctions
-            </Link>
-            <Link href="/marketplace" className="font-medium text-primary-foreground/85 hover:text-accent transition-colors flex items-center gap-2">
-              <ShoppingBag className="h-4 w-4" />
-              Equipment Marketplace
-            </Link>
-            <Link href="/sell" className="font-medium text-primary-foreground/85 hover:text-accent transition-colors flex items-center gap-2">
-              <ArrowRight className="h-4 w-4" />
-              Start Selling
-            </Link>
-          </div>
-        </div>
+              <h3 className="mt-3 font-semibold">{s.title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-primary-foreground/75">{s.body}</p>
+            </li>
+          ))}
+        </ol>
+        <Button asChild variant="outline" className="mt-10 border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
+          <Link href="/help">Buying guide and FAQs</Link>
+        </Button>
       </div>
     </section>
   )
 }
 
-export function FeaturedHorseAuctions({ auctions }: { auctions: HorseAuctionCard[] }) {
+export function SellAndMarketplace({ categories }: { categories: MarketplaceCategory[] }) {
   return (
-    <section className="py-16 lg:py-20 bg-background">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex items-end justify-between mb-10">
-          <div>
-            <Badge className="mb-3 bg-accent/10 text-accent border-accent/20 font-sans text-xs uppercase tracking-wider">
-              <Gavel className="mr-1 h-3 w-3" />
-              Horses
-            </Badge>
-            <h2 className="font-sora text-2xl sm:text-3xl font-semibold tracking-wide text-foreground">
-              Featured Horse Auctions
-            </h2>
-            <p className="mt-2 text-muted-foreground">
-              Premium standardbred bloodstock ending soon
-            </p>
-          </div>
-          <Link href="/auctions">
-            <Button variant="ghost" className="hidden sm:flex text-primary hover:text-primary/80">
-              View All Horse Auctions
-              <ChevronRight className="ml-1 h-4 w-4" />
+    <section className="bg-background py-16 sm:py-20">
+      <div className="mx-auto grid max-w-7xl gap-6 px-4 sm:px-6 lg:grid-cols-[1.6fr_1fr] lg:px-8">
+        <div className="rounded-lg border border-border bg-card p-8 sm:p-10">
+          <Eyebrow>For vendors</Eyebrow>
+          <h2 className="font-display mt-3 text-2xl font-semibold text-primary sm:text-3xl">Offer your horse to approved buyers</h2>
+          <ul className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+            {[
+              ["List from your phone", "Photos, pedigree and race record in a few minutes."],
+              ["Reviewed before cataloguing", "Our team checks every entry before it goes in a sale."],
+              ["Vet reports kept private", "Only approved bidders can open them, and every view is logged."],
+              ["Your reserve stays private", "Bidders only see whether it has been met."],
+            ].map(([title, body]) => (
+              <li key={title} className="border-l-2 border-accent pl-4">
+                <p className="font-semibold text-foreground">{title}</p>
+                <p className="mt-1 text-muted-foreground">{body}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button asChild className="bg-primary text-primary-foreground hover:bg-primary/90">
+              <Link href="/sell/horse">Enter a horse</Link>
             </Button>
-          </Link>
-        </div>
-
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {auctions.length === 0 && (
-            <div className="col-span-full rounded-lg border border-border bg-card p-8 text-center">
-              <Gavel className="mx-auto mb-4 h-8 w-8 text-primary" />
-              <h3 className="font-sora text-xl font-semibold text-foreground">No horse auctions are live yet</h3>
-              <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                Horses entered in upcoming sales will appear here once the catalogue is published.
-              </p>
-              <Link href="/auctions">
-                <Button className="mt-5 bg-accent text-accent-foreground hover:bg-accent/90">
-                  Browse auctions
-                </Button>
-              </Link>
-            </div>
-          )}
-          {auctions.map((auction) => (
-            <Link key={auction.id} href={`/auctions/${auction.id}`}>
-              <Card className="group overflow-hidden border-border/50 bg-card card-hover cursor-pointer">
-                <div className="relative aspect-[4/3] overflow-hidden">
-                  <Image
-                    src={auction.image}
-                    alt={auction.name}
-                    fill
-                    className="object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                  
-                  {/* Auction Badge */}
-                  <Badge className="absolute top-4 left-4 bg-accent text-accent-foreground font-semibold">
-                    <Gavel className="mr-1 h-3 w-3" />
-                    Live Auction
-                  </Badge>
-                  
-                  {/* Watchlist Button */}
-                  <button 
-                    className="absolute top-4 right-4 p-2 rounded-full bg-card/80 hover:bg-card text-foreground transition-colors"
-                    onClick={(e) => {
-                      e.preventDefault()
-                    }}
-                    aria-label="Add to watchlist"
-                  >
-                    <Heart className="h-4 w-4" />
-                  </button>
-                  
-                  {/* Timer */}
-                  <div className="absolute bottom-4 left-4 right-4">
-                    <div className="bg-primary/90 backdrop-blur-sm rounded-md px-3 py-2">
-                      <span className="text-sm font-semibold text-primary-foreground">{auction.endTime}</span>
-                    </div>
-                  </div>
-                </div>
-                
-                <CardContent className="p-4">
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div>
-                      <h3 className="font-sora text-lg font-semibold text-foreground tracking-wide">
-                        {auction.name}
-                      </h3>
-                      <p className="text-sm text-muted-foreground">{auction.description}</p>
-                    </div>
-                  </div>
-                  
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-3">
-                    <MapPin className="h-4 w-4" />
-                    {auction.location}
-                  </div>
-                  
-                  <div className="flex items-center justify-between pt-3 border-t border-border">
-                    <div>
-                      <p className="text-xs text-muted-foreground uppercase tracking-wider">Current Bid</p>
-                      <p className="text-xl font-semibold text-foreground">{formatCurrency(auction.currentBid)}</p>
-                    </div>
-                    <div className="text-right">
-                      <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                        {auction.verified && <BadgeCheck className="h-4 w-4 text-accent" />}
-                        <span>{auction.seller}</span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">{auction.bids} bids</p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
-        </div>
-
-        <Link href="/auctions" className="sm:hidden">
-          <Button variant="outline" className="w-full mt-6">
-            View All Horse Auctions
-            <ChevronRight className="ml-1 h-4 w-4" />
-          </Button>
-        </Link>
-      </div>
-    </section>
-  )
-}
-
-export function MarketplaceCategoryStrip({ categories }: { categories: MarketplaceCategory[] }) {
-  return (
-    <section className="py-12 bg-secondary border-y border-border">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-8">
-          <Badge className="mb-3 bg-primary/10 text-primary border-primary/20 font-sans text-xs uppercase tracking-wider">
-            <ShoppingBag className="mr-1 h-3 w-3" />
-            Marketplace
-          </Badge>
-          <h2 className="font-sora text-xl sm:text-2xl font-semibold tracking-wide text-foreground">
-            Browse by Category
-          </h2>
-        </div>
-        <div className="grid grid-cols-3 md:grid-cols-6 gap-4 lg:gap-6">
-          {categories.length === 0 && (
-            <div className="col-span-full rounded-lg border border-border bg-card p-8 text-center">
-              <ShoppingBag className="mx-auto mb-4 h-8 w-8 text-primary" />
-              <h3 className="font-sora text-xl font-semibold text-foreground">No marketplace categories loaded</h3>
-              <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                Categories will appear here shortly.
-              </p>
-            </div>
-          )}
-          {categories.map((category) => (
-            <Link 
-              key={category.id} 
-              href={category.href}
-              className="group flex flex-col items-center text-center"
-            >
-              <div className="w-12 h-12 lg:w-14 lg:h-14 rounded-full bg-card border border-border flex items-center justify-center mb-2 group-hover:border-primary group-hover:bg-primary/5 transition-colors">
-                <ShoppingBag className="h-5 w-5 lg:h-6 lg:w-6 text-muted-foreground group-hover:text-primary transition-colors" />
-              </div>
-              <span className="text-xs lg:text-sm text-foreground font-medium leading-tight">
-                {category.name}
-              </span>
-              <span className="text-xs text-muted-foreground mt-0.5">
-                {category.count}
-              </span>
-            </Link>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-export function LatestMarketplaceListings({ listings }: { listings: MarketplaceCard[] }) {
-  return (
-    <section className="py-16 lg:py-20 bg-background">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex items-end justify-between mb-10">
-          <div>
-            <Badge className="mb-3 bg-primary/10 text-primary border-primary/20 font-sans text-xs uppercase tracking-wider">
-              <ShoppingBag className="mr-1 h-3 w-3" />
-              Marketplace
-            </Badge>
-            <h2 className="font-sora text-2xl sm:text-3xl font-semibold tracking-wide text-foreground">
-              Latest Marketplace Listings
-            </h2>
-            <p className="mt-2 text-muted-foreground">
-              Equipment, vehicles, and services
-            </p>
-          </div>
-          <Link href="/marketplace">
-            <Button variant="ghost" className="hidden sm:flex text-primary hover:text-primary/80">
-              View All Listings
-              <ChevronRight className="ml-1 h-4 w-4" />
+            <Button asChild variant="outline">
+              <Link href="/pricing">Fees</Link>
             </Button>
-          </Link>
+          </div>
         </div>
 
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {listings.length === 0 && (
-            <div className="col-span-full rounded-lg border border-border bg-card p-8 text-center">
-              <ShoppingBag className="mx-auto mb-4 h-8 w-8 text-primary" />
-              <h3 className="font-sora text-xl font-semibold text-foreground">No marketplace listings are published yet</h3>
-              <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                Equipment listings from HarnessBid sellers will appear here.
-              </p>
-              <Link href="/marketplace">
-                <Button className="mt-5 bg-accent text-accent-foreground hover:bg-accent/90">
-                  Browse marketplace
-                </Button>
-              </Link>
-            </div>
+        <div className="flex flex-col rounded-lg bg-secondary p-8">
+          <Eyebrow>Also on HarnessBid</Eyebrow>
+          <h2 className="font-display mt-3 text-xl font-semibold text-primary">Gear and equipment</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Buy and sell sulkies, harness, floats and stable equipment at a fixed price.</p>
+          {categories.length > 0 && (
+            <ul className="mt-5 space-y-2 text-sm">
+              {categories.slice(0, 4).map((c) => (
+                <li key={c.id}>
+                  <Link href={c.href} className="inline-flex items-center gap-1 text-foreground hover:text-primary hover:underline">
+                    <ArrowRight className="h-3.5 w-3.5 text-accent" /> {c.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           )}
-          {listings.map((listing) => (
-            <Link key={listing.id} href={`/marketplace/${listing.id}`}>
-              <Card className="group overflow-hidden border-border/50 bg-card card-hover cursor-pointer">
-                <div className="relative aspect-[4/3] overflow-hidden">
-                  <Image
-                    src={listing.image}
-                    alt={listing.title}
-                    fill
-                    className="object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                  <Badge className="absolute top-3 left-3 bg-card/90 text-foreground text-xs">
-                    {listing.condition}
-                  </Badge>
-                </div>
-                
-                <CardContent className="p-4">
-                  <p className="text-xs text-muted-foreground uppercase tracking-wider mb-1">
-                    {listing.category}
-                  </p>
-                  <h3 className="font-medium text-foreground mb-2 line-clamp-1">
-                    {listing.title}
-                  </h3>
-                  <div className="flex items-center justify-between">
-                    <p className="text-lg font-semibold text-foreground">
-                      {formatCurrency(listing.price)}
-                    </p>
-                    <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                      <MapPin className="h-3 w-3" />
-                      {listing.location}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
-        </div>
-
-        <Link href="/marketplace" className="sm:hidden">
-          <Button variant="outline" className="w-full mt-6">
-            View All Listings
-            <ChevronRight className="ml-1 h-4 w-4" />
-          </Button>
-        </Link>
-      </div>
-    </section>
-  )
-}
-
-export function EnterpriseSellers() {
-  return (
-    <section className="py-16 lg:py-20 bg-primary">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-12">
-          <h2 className="font-sora text-2xl sm:text-3xl font-semibold tracking-wide text-primary-foreground">
-            Trusted by Industry Leaders
-          </h2>
-          <p className="mt-2 text-primary-foreground/70">
-            Professional sales companies and bloodstock agents worldwide
-          </p>
-        </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-6 lg:gap-8 mb-12">
-          {enterpriseSellers.map((seller) => (
-            <Link 
-              key={seller.name} 
-              href={seller.href}
-              className="flex items-center justify-center p-6 lg:p-8 bg-primary-foreground/5 rounded-lg border border-primary-foreground/10 hover:border-accent/50 transition-colors"
-            >
-              <span className="text-lg font-semibold text-primary-foreground/80 hover:text-primary-foreground">
-                {seller.name}
-              </span>
-            </Link>
-          ))}
-        </div>
-
-        <div className="text-center">
-          <Link href="/enterprise">
-            <Button variant="outline" className="border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10">
-              Learn About Enterprise Accounts
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
-          </Link>
+          <Link href="/marketplace" className="mt-auto pt-6 text-sm font-semibold text-primary hover:underline">Browse the marketplace</Link>
         </div>
       </div>
     </section>
   )
 }
-
-export function TrustStrip() {
-  const trustItems = [
-    { icon: Shield, title: "Verified Sellers", description: "All sellers verified" },
-    { icon: CreditCard, title: "Payment Ready", description: "Checkout planned" },
-    { icon: Truck, title: "Global Shipping", description: "Worldwide logistics" },
-    { icon: Headphones, title: "24/7 Support", description: "Expert assistance" },
-  ]
-
-  return (
-    <section className="py-12 bg-secondary border-y border-border">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
-          {trustItems.map((item) => (
-            <div key={item.title} className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-card border border-border flex items-center justify-center flex-shrink-0">
-                <item.icon className="h-5 w-5 text-accent" />
-              </div>
-              <div>
-                <h3 className="font-medium text-foreground text-sm">{item.title}</h3>
-                <p className="text-xs text-muted-foreground">{item.description}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-export function SellerCTA() {
-  return (
-    <section className="py-16 lg:py-20 bg-background">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary via-primary to-primary/90 p-8 lg:p-12">
-          {/* Background Pattern */}
-          <div className="absolute inset-0 opacity-10">
-            <div className="absolute inset-0" style={{ 
-              backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")` 
-            }} />
-          </div>
-          
-          <div className="relative grid lg:grid-cols-2 gap-8 items-center">
-            <div>
-              <h2 className="font-sora text-2xl sm:text-3xl lg:text-4xl font-semibold text-primary-foreground mb-4 tracking-wide">
-                Ready to Sell?
-              </h2>
-              <p className="text-primary-foreground/70 mb-6 text-lg leading-relaxed">
-                Join thousands of trainers, breeders, and industry professionals selling on HarnessBid. List your horses, equipment, or services today.
-              </p>
-              <div className="flex flex-wrap gap-4">
-                <Link href="/sell/horse">
-                  <Button size="lg" className="bg-accent text-accent-foreground hover:bg-accent/90">
-                    <Gavel className="mr-2 h-4 w-4" />
-                    Sell a Horse
-                  </Button>
-                </Link>
-                <Link href="/sell/equipment">
-                  <Button size="lg" variant="outline" className="border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10">
-                    <ShoppingBag className="mr-2 h-4 w-4" />
-                    List Equipment
-                  </Button>
-                </Link>
-              </div>
-            </div>
-            
-            <div className="grid grid-cols-2 gap-4">
-              <div className="bg-primary-foreground/10 rounded-lg p-6 text-center">
-                <p className="text-3xl lg:text-4xl font-semibold text-accent mb-1">$2.4M+</p>
-                <p className="text-sm text-primary-foreground/70">Total Sales</p>
-              </div>
-              <div className="bg-primary-foreground/10 rounded-lg p-6 text-center">
-                <p className="text-3xl lg:text-4xl font-semibold text-accent mb-1">1,200+</p>
-                <p className="text-sm text-primary-foreground/70">Active Listings</p>
-              </div>
-              <div className="bg-primary-foreground/10 rounded-lg p-6 text-center">
-                <p className="text-3xl lg:text-4xl font-semibold text-accent mb-1">45+</p>
-                <p className="text-sm text-primary-foreground/70">Countries</p>
-              </div>
-              <div className="bg-primary-foreground/10 rounded-lg p-6 text-center">
-                <p className="text-3xl lg:text-4xl font-semibold text-accent mb-1">98%</p>
-                <p className="text-sm text-primary-foreground/70">Satisfaction</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  )
-}
-
-// Legacy exports for backward compatibility
-export { FeaturedHorseAuctions as FeaturedAuctions }
-export { MarketplaceCategoryStrip as CategoryStrip }
-export { LatestMarketplaceListings as LatestListings }
