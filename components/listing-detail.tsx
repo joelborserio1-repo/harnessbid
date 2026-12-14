@@ -498,6 +498,7 @@ export function AuctionListingDetail({
         minimumNextBidCents: live.minimumNextBidCents,
         reserveMet: live.reserveMet,
         bidCount: live.bidCount,
+        pausedByPlatform: live.pausedByPlatform,
       }
     : {
         lotId: listingData.id,

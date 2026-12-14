@@ -8,6 +8,12 @@
 export type Cents = number
 export type EpochMs = number
 
+/**
+ * Actor id the platform watchdog uses when it pauses or resumes lots after a fault.
+ * A fixed UUID because lot_events.actor_id is a uuid column; it matches no user.
+ */
+export const WATCHDOG_ACTOR_ID = "00000000-0000-4000-8000-0000000000a1"
+
 /** Ascending bands: below `upToCents` (exclusive) the increment is `incrementCents`. Last band has upToCents = null. */
 export interface IncrementBand {
   upToCents: Cents | null
@@ -35,6 +41,8 @@ export interface LotState {
   opensAt: EpochMs
   closesAt: EpochMs
   pausedAt: EpochMs | null
+  /** Who paused the lot (absent on lots stored before this field existed). */
+  pausedBy?: string | null
   priceCents: Cents | null
   leaderId: string | null
   leaderMaxCents: Cents | null
@@ -58,7 +66,11 @@ export interface BidderContext {
 export type Command =
   | { type: "open" }
   | { type: "place_bid"; bidder: BidderContext; maxCents: Cents }
-  | { type: "pause"; actorId: string; reason: string }
+  /**
+   * `effectiveFrom` backdates the pause (outage recovery): the close is then extended by the
+   * whole time since then. It may not be in the future, before opening, or at/after the close.
+   */
+  | { type: "pause"; actorId: string; reason: string; effectiveFrom?: EpochMs }
   | { type: "resume"; actorId: string; reason: string }
   | { type: "close" }
   /** Before opening only (SAL-4); after opening needs the two-person void flow. */
@@ -74,6 +86,7 @@ export type RejectReason =
   | "vendor_connected"
   | "must_raise_maximum"
   | "too_early"
+  | "invalid_pause"
 
 interface EventBase {
   seq: number
@@ -96,7 +109,8 @@ export type LotEvent =
   | (EventBase & { type: "bid_rejected"; bidderId: string; maxCents: Cents; reason: RejectReason })
   | (EventBase & { type: "lot_extended"; closesAt: EpochMs })
   | (EventBase & { type: "lot_withdrawn"; actorId: string; reason: string })
-  | (EventBase & { type: "lot_paused"; actorId: string; reason: string })
+  /** `pausedFrom` is present only on backdated (outage) pauses. */
+  | (EventBase & { type: "lot_paused"; actorId: string; reason: string; pausedFrom?: EpochMs })
   | (EventBase & { type: "lot_resumed"; actorId: string; reason: string; closesAt: EpochMs })
   | (EventBase & {
       type: "lot_closed"

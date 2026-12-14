@@ -11,6 +11,7 @@ import { runScheduler } from "../lib/auction/scheduler"
 import { processLotEvents, sendClosingSoonAlerts } from "../lib/notify/lot-notifier"
 import { logTransport, sendPendingEmails } from "../lib/notify/send"
 import { syncSaleStatuses } from "../lib/sales"
+import { Watchdog } from "../lib/ops/watchdog"
 
 const TICK_MS = Number(process.env.WORKER_TICK_MS ?? 500)
 
@@ -19,8 +20,11 @@ type Step = { name: string; every: number; run: () => Promise<unknown> }
 async function main() {
   const pool = getPool()
   const publisher = pgNotifyPublisher(pool)
+  const watchdog = new Watchdog(pool)
   const steps: Step[] = [
-    { name: "scheduler", every: 1, run: () => runScheduler(pool) },
+    // The watchdog runs first: after an outage it must pause lots before the scheduler closes them.
+    { name: "watchdog", every: 1, run: () => watchdog.tick() },
+    { name: "scheduler", every: 1, run: () => runScheduler(pool, 100, { open: !watchdog.incidentOpen }) },
     {
       name: "relay",
       every: 1,
@@ -57,6 +61,12 @@ async function main() {
       if (tick % step.every !== 0) continue
       try {
         const result = await step.run()
+        if (step.name === "watchdog") {
+          const w = result as Awaited<ReturnType<Watchdog["tick"]>>
+          if (w.paused.length || w.resumed.length || w.resolvedIncident || w.faults.length) {
+            console.log(JSON.stringify({ watchdog: { faults: w.faults, incident: w.incident?.id ?? null, paused: w.paused, resumed: w.resumed, resolved: w.resolvedIncident } }))
+          }
+        }
         if (step.name === "scheduler") {
           const r = result as { opened: string[]; closed: string[] }
           if (r.opened.length || r.closed.length) console.log(JSON.stringify(r))

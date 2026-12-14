@@ -23,6 +23,7 @@ import type {
   LotState,
   RejectReason,
 } from "./types"
+import { WATCHDOG_ACTOR_ID } from "./types"
 
 export function createLot(config: LotConfig, opensAt: EpochMs, closesAt: EpochMs): LotState {
   validateIncrementTable(config.increments)
@@ -38,6 +39,7 @@ export function createLot(config: LotConfig, opensAt: EpochMs, closesAt: EpochMs
     opensAt,
     closesAt,
     pausedAt: null,
+    pausedBy: null,
     priceCents: null,
     leaderId: null,
     leaderMaxCents: null,
@@ -73,7 +75,16 @@ export function decide(state: LotState, command: Command, now: EpochMs): Decisio
 
     case "pause": {
       if (state.status !== "open") return reject("lot_not_open")
-      return accept([{ type: "lot_paused", seq: next(), at: now, actorId: command.actorId, reason: command.reason }])
+      const from = command.effectiveFrom
+      if (from === undefined) {
+        return accept([{ type: "lot_paused", seq: next(), at: now, actorId: command.actorId, reason: command.reason }])
+      }
+      if (!Number.isFinite(from) || from > now || from < state.opensAt || from >= state.closesAt) {
+        return reject("invalid_pause")
+      }
+      return accept([
+        { type: "lot_paused", seq: next(), at: now, actorId: command.actorId, reason: command.reason, pausedFrom: from },
+      ])
     }
 
     case "resume": {
@@ -243,9 +254,9 @@ export function evolve(state: LotState, event: LotEvent): LotState {
     case "lot_extended":
       return { ...base, closesAt: event.closesAt }
     case "lot_paused":
-      return { ...base, status: "paused", pausedAt: event.at }
+      return { ...base, status: "paused", pausedAt: event.pausedFrom ?? event.at, pausedBy: event.actorId }
     case "lot_resumed":
-      return { ...base, status: "open", pausedAt: null, closesAt: event.closesAt }
+      return { ...base, status: "open", pausedAt: null, pausedBy: null, closesAt: event.closesAt }
     case "lot_closed":
       return { ...base, status: "closed", outcome: event.outcome }
     case "lot_withdrawn":
@@ -311,7 +322,9 @@ function commandFor(event: LotEvent): Command | null {
       // Rejections are audit records; re-deciding them needs the eligibility data of the time.
       return null
     case "lot_paused":
-      return { type: "pause", actorId: event.actorId, reason: event.reason }
+      return event.pausedFrom === undefined
+        ? { type: "pause", actorId: event.actorId, reason: event.reason }
+        : { type: "pause", actorId: event.actorId, reason: event.reason, effectiveFrom: event.pausedFrom }
     case "lot_resumed":
       return { type: "resume", actorId: event.actorId, reason: event.reason }
     case "lot_closed":
@@ -337,5 +350,7 @@ export function publicView(state: LotState, viewerId?: string) {
     seq: state.lastSeq,
     youLead: viewerId !== undefined && state.leaderId === viewerId,
     outcome: state.outcome,
+    /** True when the platform watchdog (not the auctioneer) paused bidding. */
+    pausedByPlatform: state.status === "paused" && state.pausedBy === WATCHDOG_ACTOR_ID,
   }
 }

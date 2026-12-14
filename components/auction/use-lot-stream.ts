@@ -15,6 +15,8 @@ export interface LotLive {
   minimumNextBidCents: number
   reserveMet: boolean | null
   bidCount: number
+  /** The platform watchdog (not the auctioneer) paused bidding. */
+  pausedByPlatform?: boolean
 }
 
 export type Connection = "connecting" | "live" | "polling"

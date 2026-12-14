@@ -79,7 +79,13 @@ function StatusBlock({ lot, opensAt, now, softCloseMs }: Pick<LiveLotProps, "lot
     )
   }
   if (lot.status === "paused") {
-    return <p className="rounded-md bg-secondary p-3 text-sm font-medium">Bidding is paused by the auctioneer. The close time will be extended when it resumes.</p>
+    return (
+      <p role="status" className="rounded-md bg-secondary p-3 text-sm font-medium">
+        {lot.pausedByPlatform
+          ? "Bidding is paused while we check a technical problem. No bids are lost, and the close will be extended by the length of the pause."
+          : "Bidding is paused by the auctioneer. The close time will be extended when it resumes."}
+      </p>
+    )
   }
   if (lot.status === "withdrawn") return <p className="rounded-md bg-secondary p-3 text-sm font-medium">This lot was withdrawn from the sale.</p>
   return (
@@ -166,6 +172,7 @@ const REASONS: Record<string, (ctx: { lot: LotLive; viewer: LotViewer }) => stri
   lot_not_open: () => "Bidding isn't open on this lot.",
   lot_closed: () => "Bidding has closed on this lot.",
   too_early: () => "Bidding hasn't opened yet.",
+  invalid_pause: () => "Bidding isn't open on this lot.",
   invalid_amount: () => "Enter a whole-dollar amount.",
   not_approved: () => "Your registration for this sale isn't approved yet.",
   over_limit: ({ viewer }) => `That's over your bidding limit of ${money(viewer.registration?.limitCents)}. Contact us to raise it.`,

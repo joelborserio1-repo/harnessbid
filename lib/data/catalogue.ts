@@ -4,6 +4,7 @@
  * models is whole dollars (AUD) for display; the engine itself works in cents.
  */
 import { minimumNextBid, reserveMet } from "@/lib/auction/engine"
+import { WATCHDOG_ACTOR_ID } from "@/lib/auction/types"
 import { incrementAt } from "@/lib/auction/increments"
 import type { LotState } from "@/lib/auction/types"
 import { getPool, hasDatabase } from "@/lib/db/pool"
@@ -80,6 +81,7 @@ export type LiveLot = {
   reserveMet: boolean | null
   bidCount: number
   softCloseMs: number
+  pausedByPlatform: boolean
 }
 
 export type HorseAuctionDetail = HorseAuctionCard &
@@ -307,6 +309,7 @@ export function liveLot(r: { id: string; lot_number: number; start_cents: string
     reserveMet: s.config.reserveCents === null ? null : reserveMet(s),
     bidCount: s.bidCount,
     softCloseMs: s.config.softCloseMs,
+    pausedByPlatform: s.status === "paused" && s.pausedBy === WATCHDOG_ACTOR_ID,
   }
 }
 

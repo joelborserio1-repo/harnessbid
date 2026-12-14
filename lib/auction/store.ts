@@ -43,8 +43,8 @@ export async function createEngineLot(
 ): Promise<LotState> {
   const state = createLot(input.config, input.opensAt, input.closesAt)
   await pool.query(
-    `insert into public.engine_lots (lot_id, sale_event_id, tenant_id, config, state)
-     values ($1, $2, $3, $4, $5)`,
+    `insert into public.engine_lots (lot_id, sale_event_id, tenant_id, config, state, initial_state)
+     values ($1, $2, $3, $4, $5, $5)`,
     [input.config.lotId, input.saleEventId ?? null, input.tenantId ?? null, input.config, state],
   )
   return state
@@ -90,6 +90,32 @@ export async function runLotCommand(
   command: Exclude<Command, { type: "place_bid" }>,
 ): Promise<CommandResult> {
   return withLotLock(pool, lotId, async (_client, row, now) => ({ decision: decide(row.state, command, now) }))
+}
+
+/**
+ * Pauses a lot. With `effectiveFrom` (outage recovery) the pause is backdated, but never to
+ * before the lot's last recorded change: a bid the engine accepted stays inside open time.
+ */
+export async function pauseLot(
+  pool: Pool,
+  lotId: string,
+  input: { actorId: string; reason: string; effectiveFrom?: EpochMs },
+): Promise<CommandResult> {
+  return withLotLock(pool, lotId, async (client, row, now) => {
+    let effectiveFrom = input.effectiveFrom
+    if (effectiveFrom !== undefined) {
+      const last = await client.query<{ at_ms: string | null }>(
+        `select (extract(epoch from max(occurred_at)) * 1000)::bigint as at_ms
+           from public.lot_events where lot_id = $1 and type <> 'bid_rejected'`,
+        [lotId],
+      )
+      const lastChange = last.rows[0]?.at_ms ? Number(last.rows[0].at_ms) : null
+      if (lastChange !== null) effectiveFrom = Math.max(effectiveFrom, lastChange)
+    }
+    const command = { type: "pause" as const, actorId: input.actorId, reason: input.reason, effectiveFrom }
+    if (effectiveFrom === undefined) delete (command as { effectiveFrom?: number }).effectiveFrom
+    return { decision: decide(row.state, command, now) }
+  })
 }
 
 export async function readLotEvents(pool: Pool, lotId: string) {

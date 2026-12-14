@@ -7,6 +7,7 @@ const NAV = [
   ["/admin/registrations", "Bidder approvals"],
   ["/admin/listings", "Listing review"],
   ["/admin/sales", "Sales"],
+  ["/admin/status", "Platform status"],
 ]
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

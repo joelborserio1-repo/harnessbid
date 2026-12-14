@@ -206,6 +206,45 @@ describe("closing and soft close", () => {
     s = run(s, { type: "resume", actorId: "admin", reason: "recovered" }, T0 + 15 * MIN).state
     expect(s.closesAt).toBe(T0 + 65 * MIN)
   })
+
+  it("a backdated (outage) pause extends the close by the whole outage", () => {
+    let s = openLot()
+    // Database down from T0+50 to T0+62; the lot was due to close at T0+60.
+    const paused = run(s, { type: "pause", actorId: "watchdog", reason: "outage", effectiveFrom: T0 + 50 * MIN }, T0 + 62 * MIN)
+    expect(paused.decision.events[0]).toMatchObject({ type: "lot_paused", at: T0 + 62 * MIN, pausedFrom: T0 + 50 * MIN })
+    s = run(paused.state, { type: "resume", actorId: "watchdog", reason: "ok" }, T0 + 63 * MIN).state
+    // 10 minutes were left at T0+50, so the lot closes 10 minutes after resuming.
+    expect(s.closesAt).toBe(T0 + 73 * MIN)
+  })
+
+  it("rejects a backdated pause in the future, before opening, or at/after the close", () => {
+    const s = openLot()
+    const pause = (from: number, now: number) => decide(s, { type: "pause", actorId: "w", reason: "x", effectiveFrom: from }, now)
+    expect(pause(T0 + 5 * MIN, T0 + 4 * MIN)).toMatchObject({ ok: false, reason: "invalid_pause" })
+    expect(pause(T0 - MIN, T0 + 4 * MIN)).toMatchObject({ ok: false, reason: "invalid_pause" })
+    expect(pause(T0 + 60 * MIN, T0 + 61 * MIN)).toMatchObject({ ok: false, reason: "invalid_pause" })
+  })
+
+  it("an ordinary pause records no pausedFrom, so older logs hash the same", () => {
+    const e = decide(openLot(), { type: "pause", actorId: "a", reason: "r" }, T0 + MIN).events[0]
+    expect("pausedFrom" in e).toBe(false)
+  })
+
+  it("verifyLog accepts a log with a backdated pause", () => {
+    const initial = lot()
+    let s = initial
+    const events: LotEvent[] = []
+    const step = (c: Command, at: number) => {
+      const r = run(s, c, at)
+      events.push(...r.decision.events)
+      s = r.state
+    }
+    step({ type: "open" }, T0)
+    step({ type: "pause", actorId: "w", reason: "outage", effectiveFrom: T0 + 5 * MIN }, T0 + 7 * MIN)
+    step({ type: "resume", actorId: "w", reason: "ok" }, T0 + 8 * MIN)
+    expect(verifyLog(initial, events)).toEqual([])
+    expect(replay(initial, events)).toEqual(s)
+  })
 })
 
 describe("withdrawal (SAL-4)", () => {
