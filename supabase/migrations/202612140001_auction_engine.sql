@@ -70,6 +70,7 @@ create table if not exists public.bid_commands (
   idempotency_key uuid primary key,
   lot_id uuid not null references public.engine_lots(lot_id),
   bidder_id uuid not null,
+  max_cents bigint not null,
   result jsonb not null,
   created_at timestamptz not null default now()
 );
@@ -84,6 +85,10 @@ create table if not exists public.engine_outbox (
 
 create index if not exists engine_outbox_unpublished_idx on public.engine_outbox (id) where published_at is null;
 create index if not exists sale_registrations_profile_idx on public.sale_registrations (profile_id);
+-- Scheduler lookups: lots waiting to open or close.
+create index if not exists engine_lots_due_idx
+  on public.engine_lots ((state->>'status'), ((state->>'closesAt')::bigint))
+  where state->>'status' in ('scheduled', 'open');
 
 -- The event log is append-only: no updates or deletes, ever.
 create or replace function public.lot_events_append_only()

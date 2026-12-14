@@ -8,5 +8,7 @@ export default defineConfig({
   test: {
     include: ["lib/**/*.test.ts"],
     environment: "node",
+    // Postgres integration files share one test database and reset it in beforeAll.
+    fileParallelism: false,
   },
 })

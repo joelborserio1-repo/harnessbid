@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM"],
     "module": "esnext",
     "moduleResolution": "bundler",
     "strict": true,
@@ -9,7 +9,8 @@
     "skipLibCheck": true,
     "esModuleInterop": true,
     "isolatedModules": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": { "@/*": ["./*"] }
   },
-  "include": ["lib/auction/**/*.ts", "vitest.config.ts"]
+  "include": ["lib/auction/**/*.ts", "app/api/**/*.ts", "scripts/**/*.ts", "vitest.config.ts"]
 }

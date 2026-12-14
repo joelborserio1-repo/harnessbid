@@ -6,7 +6,6 @@
  * The test drops and recreates the engine tables in that database.
  */
 import { randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
 import { Pool } from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { replay, verifyLog } from "../engine"
@@ -14,17 +13,10 @@ import { verifyChain } from "../hash"
 import { DEFAULT_INCREMENTS } from "../increments"
 import { createEngineLot, placeBid, readLot, readLotEvents, runLotCommand } from "../store"
 import type { LotConfig } from "../types"
+import { IdempotencyConflictError } from "../store"
+import { resetEngineSchema, TEST_DATABASE_URL } from "./pg-harness"
 
-const url = process.env.HARNESSBID_TEST_DATABASE_URL
-const MIGRATION = new URL("../../../supabase/migrations/202612140001_auction_engine.sql", import.meta.url)
-
-function engineCoreSql(): string {
-  const sql = readFileSync(MIGRATION, "utf8")
-  const start = sql.indexOf("-- BEGIN ENGINE CORE")
-  const end = sql.indexOf("-- END ENGINE CORE")
-  if (start < 0 || end < 0) throw new Error("Engine core markers missing from migration")
-  return sql.slice(start, end)
-}
+const url = TEST_DATABASE_URL
 
 describe.skipIf(!url)("auction store (Postgres)", () => {
   let pool: Pool
@@ -33,10 +25,7 @@ describe.skipIf(!url)("auction store (Postgres)", () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: url, max: 20 })
-    await pool.query(
-      `drop table if exists public.engine_outbox, public.bid_commands, public.lot_events, public.engine_lots, public.sale_registrations cascade`,
-    )
-    await pool.query(engineCoreSql())
+    await resetEngineSchema(pool)
   })
 
   afterAll(async () => {
@@ -91,6 +80,20 @@ describe.skipIf(!url)("auction store (Postgres)", () => {
     expect(retry.duplicate).toBe(true)
     expect(retry.lot.seq).toBe(first.lot.seq)
     expect((await readLot(pool, lotId)).bidCount).toBe(1)
+  })
+
+  it("refuses to replay an idempotency key for a different bidder or amount", async () => {
+    const { lotId } = await newLot()
+    const a = await registerBidder()
+    const b = await registerBidder()
+    const key = randomUUID()
+    await placeBid(pool, { lotId, bidderId: a, maxCents: 5000_00, idempotencyKey: key })
+    await expect(placeBid(pool, { lotId, bidderId: b, maxCents: 5000_00, idempotencyKey: key })).rejects.toBeInstanceOf(
+      IdempotencyConflictError,
+    )
+    await expect(placeBid(pool, { lotId, bidderId: a, maxCents: 6000_00, idempotencyKey: key })).rejects.toBeInstanceOf(
+      IdempotencyConflictError,
+    )
   })
 
   it("serialises 60 simultaneous bids: contiguous log, intact hash chain, replayable result", async () => {

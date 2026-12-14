@@ -30,6 +30,13 @@ export class LotNotFoundError extends Error {
   }
 }
 
+/** The idempotency key was already used by a different bidder, lot or amount. */
+export class IdempotencyConflictError extends Error {
+  constructor() {
+    super("Idempotency key already used for a different request")
+  }
+}
+
 export async function createEngineLot(
   pool: Pool,
   input: { config: LotConfig; opensAt: EpochMs; closesAt: EpochMs; saleEventId?: string | null; tenantId?: string | null },
@@ -49,11 +56,17 @@ export async function placeBid(
   input: { lotId: string; bidderId: string; maxCents: number; idempotencyKey: string },
 ): Promise<CommandResult> {
   return withLotLock(pool, input.lotId, async (client, row, now) => {
-    const previous = await client.query<{ result: CommandResult }>(
-      `select result from public.bid_commands where idempotency_key = $1`,
+    const previous = await client.query<{ result: CommandResult; lot_id: string; bidder_id: string; max_cents: string }>(
+      `select result, lot_id, bidder_id, max_cents from public.bid_commands where idempotency_key = $1`,
       [input.idempotencyKey],
     )
-    if (previous.rowCount) return { result: { ...previous.rows[0].result, duplicate: true }, events: [] }
+    if (previous.rowCount) {
+      const p = previous.rows[0]
+      if (p.lot_id !== input.lotId || p.bidder_id !== input.bidderId || Number(p.max_cents) !== input.maxCents) {
+        throw new IdempotencyConflictError()
+      }
+      return { result: { ...p.result, duplicate: true }, events: [] }
+    }
 
     const bidder = await loadBidderContext(client, row, input.bidderId)
     const decision = decide(row.state, { type: "place_bid", bidder, maxCents: input.maxCents }, now)
@@ -61,8 +74,8 @@ export async function placeBid(
       decision,
       after: async (result) => {
         await client.query(
-          `insert into public.bid_commands (idempotency_key, lot_id, bidder_id, result) values ($1, $2, $3, $4)`,
-          [input.idempotencyKey, input.lotId, input.bidderId, result],
+          `insert into public.bid_commands (idempotency_key, lot_id, bidder_id, max_cents, result) values ($1, $2, $3, $4, $5)`,
+          [input.idempotencyKey, input.lotId, input.bidderId, input.maxCents, result],
         )
       },
       viewerId: input.bidderId,
