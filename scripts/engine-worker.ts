@@ -12,6 +12,7 @@ import { processLotEvents, sendClosingSoonAlerts } from "../lib/notify/lot-notif
 import { logTransport, sendPendingEmails } from "../lib/notify/send"
 import { syncSaleStatuses } from "../lib/sales"
 import { Watchdog } from "../lib/ops/watchdog"
+import { auditLots } from "../lib/ops/audit"
 
 const TICK_MS = Number(process.env.WORKER_TICK_MS ?? 500)
 
@@ -46,6 +47,8 @@ async function main() {
     { name: "closing-soon", every: 20, run: () => sendClosingSoonAlerts(pool) },
     { name: "sale-status", every: 4, run: () => syncSaleStatuses(pool) },
     { name: "email", every: 4, run: () => sendPendingEmails(pool, logTransport) },
+    // Audits each lot's log once it closes (about every 10 minutes); `npm run audit:lots -- --all` re-checks everything.
+    { name: "audit", every: 1200, run: () => auditLots(pool) },
   ]
 
   let running = true
@@ -66,6 +69,10 @@ async function main() {
           if (w.paused.length || w.resumed.length || w.resolvedIncident || w.faults.length) {
             console.log(JSON.stringify({ watchdog: { faults: w.faults, incident: w.incident?.id ?? null, paused: w.paused, resumed: w.resumed, resolved: w.resolvedIncident } }))
           }
+        }
+        if (step.name === "audit") {
+          const a = result as Awaited<ReturnType<typeof auditLots>>
+          for (const f of a.failed) console.error(JSON.stringify({ level: "error", msg: "lot audit failed", lotId: f.lotId, problems: f.problems }))
         }
         if (step.name === "scheduler") {
           const r = result as { opened: string[]; closed: string[] }

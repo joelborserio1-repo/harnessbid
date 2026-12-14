@@ -16,12 +16,16 @@ const sydney = (d: Date) =>
 
 export default async function StatusPage() {
   const pool = getPool()
-  const [status, recent] = await Promise.all([
+  const [status, recent, audits] = await Promise.all([
     platformStatus(pool),
     pool.query<{ id: string; reason: string; started_at: Date; resolved_at: Date | null; lots_paused: number }>(
       `select id::text, reason, started_at, resolved_at, lots_paused from platform_incidents order by id desc limit 10`,
     ),
+    pool.query<{ audited: number; failed: number; last: Date | null }>(
+      `select count(*)::int as audited, count(*) filter (where not ok)::int as failed, max(audited_at) as last from lot_audits`,
+    ),
   ])
+  const audit = audits.rows[0]
   const worker = status.workers[0]
   const workerOk = worker && worker.seenSecondsAgo <= 30
 
@@ -41,7 +45,7 @@ export default async function StatusPage() {
         <p className="rounded-xl border bg-card p-4 text-sm">No open incident. The watchdog pauses open lots if the database or live updates fail.</p>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card><CardContent className="p-5">
           <p className="text-sm text-muted-foreground">Worker</p>
           <p className={`mt-1 text-2xl font-semibold ${workerOk ? "" : "text-destructive"}`}>{workerOk ? "Running" : "Not seen"}</p>
@@ -51,6 +55,15 @@ export default async function StatusPage() {
           <p className="text-sm text-muted-foreground">Live updates waiting</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums">{status.relayBacklog}</p>
           <p className="mt-1 text-xs text-muted-foreground">{status.relayBacklog ? `Oldest ${Math.round(status.relayLagMs / 1000)}s` : "Nothing queued"}</p>
+        </CardContent></Card>
+        <Card><CardContent className="p-5">
+          <p className="text-sm text-muted-foreground">Closed lots audited</p>
+          <p className={`mt-1 text-2xl font-semibold tabular-nums ${audit.failed ? "text-destructive" : ""}`}>
+            {audit.failed ? `${audit.failed} failed` : audit.audited}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {audit.last ? `Hash chain and every decision re-checked. Last run ${sydney(audit.last)}` : "No lots audited yet"}
+          </p>
         </CardContent></Card>
         <Card><CardContent className="p-5">
           <p className="text-sm text-muted-foreground">Database</p>
