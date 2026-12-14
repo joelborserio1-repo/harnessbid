@@ -6,7 +6,7 @@ Workspace packaged from:
 
 ## Current Status
 
-- Next.js HarnessBid v2 frontend prototype is connected to Supabase read queries in phases.
+- Next.js HarnessBid v2 app on its own Postgres database and Better Auth (Supabase removed; see below).
 - xCloud live preview is served at `https://harnessbid.com/v2/`.
 - PM2 app name on xCloud: `harnessbid-v2`.
 - Server user/path from earlier successful deploys:
@@ -63,19 +63,24 @@ curl -k -L https://harnessbid.com/v2/thekingman.jpg
 pm2 describe harnessbid-v2
 ```
 
-## Supabase Notes
+## Database and auth (replaces the Supabase notes)
 
-- Migrations live in `supabase/migrations/`.
-- Supabase CLI and local package tooling were unavailable in the Codex local environment, so generated Supabase types were not produced.
-- `src/types/README.md` documents the generation command.
-- Existing manual types remain under `lib/supabase/database.types.ts`.
+Supabase was removed in December 2026. The app now uses its own Postgres database and
+Better Auth; see README.md for local setup and `.env.example` for settings. The old
+Supabase migrations are kept for reference in `legacy/supabase`.
+
+The xCloud deploy notes above predate that change. A new deploy also needs a Postgres
+database, `npm run db:migrate`, and the worker (`npm run worker`) running beside the app
+under PM2.
 
 ## Required Env Vars
 
 ```bash
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
+DATABASE_URL=
+BETTER_AUTH_SECRET=
+BETTER_AUTH_URL=
+NEXT_PUBLIC_BASE_PATH=/v2
+STORAGE_DIR=
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY` must only be used server-side and never exposed client-side.
+All are server-only except `NEXT_PUBLIC_BASE_PATH`.

@@ -1,6 +1,6 @@
 /**
- * Sends queued email. Development uses the log transport (messages are printed and can be
- * read at /dev/mail). Set SMTP_URL to send real email through any SMTP provider.
+ * Sends queued email. Only the log transport exists so far: the worker prints each message.
+ * Add a real transport (SMTP or a provider API) behind EmailTransport before launch.
  */
 import type { Pool } from "pg"
 

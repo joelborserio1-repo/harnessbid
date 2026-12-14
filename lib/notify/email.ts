@@ -1,7 +1,7 @@
 /**
  * Outgoing email is queued in Postgres (email_outbox) inside the same transaction
- * as the change that caused it, and sent by the worker. In development the worker
- * prints messages and they are listed at /dev/mail.
+ * as the change that caused it, and sent by the worker. For now the worker prints
+ * them (see lib/notify/send.ts).
  */
 import type { Pool, PoolClient } from "pg"
 
