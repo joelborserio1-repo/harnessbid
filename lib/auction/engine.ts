@@ -1,0 +1,331 @@
+/**
+ * HarnessBid auction engine: a pure, deterministic core.
+ *
+ *   decide(state, command, now) -> events      (validates and decides; no side effects)
+ *   evolve(state, event)        -> state       (applies one recorded event)
+ *   replay(initial, events)     -> state       (rebuilds a lot from its log)
+ *   verifyLog(initial, events)  -> problems    (re-decides every bid and checks the log agrees)
+ *
+ * The store calls `decide` while holding the lot's row lock, so commands for one
+ * lot are strictly ordered. The rules implemented here are the "Auction rules"
+ * section of the v1 product requirements.
+ */
+import { canonicalJson } from "./canonical"
+import { incrementAt, validateIncrementTable } from "./increments"
+import type {
+  BidderContext,
+  Cents,
+  Command,
+  Decision,
+  EpochMs,
+  LotConfig,
+  LotEvent,
+  LotState,
+  RejectReason,
+} from "./types"
+
+export function createLot(config: LotConfig, opensAt: EpochMs, closesAt: EpochMs): LotState {
+  validateIncrementTable(config.increments)
+  if (!Number.isInteger(config.startCents) || config.startCents < 0) throw new Error("Invalid start price")
+  if (config.reserveCents !== null && (!Number.isInteger(config.reserveCents) || config.reserveCents < 0)) {
+    throw new Error("Invalid reserve")
+  }
+  if (!(closesAt > opensAt)) throw new Error("Lot must close after it opens")
+  if (!(config.softCloseMs >= 0)) throw new Error("Invalid soft-close window")
+  return {
+    config,
+    status: "scheduled",
+    opensAt,
+    closesAt,
+    pausedAt: null,
+    priceCents: null,
+    leaderId: null,
+    leaderMaxCents: null,
+    leaderSeq: null,
+    runnerUpMaxCents: null,
+    bidCount: 0,
+    lastSeq: 0,
+    outcome: null,
+  }
+}
+
+/** The lowest maximum a non-leading bidder may submit now. */
+export function minimumNextBid(state: LotState): Cents {
+  if (state.priceCents === null) return state.config.startCents
+  return state.priceCents + incrementAt(state.config.increments, state.priceCents)
+}
+
+export function reserveMet(state: LotState): boolean {
+  const reserve = state.config.reserveCents
+  return reserve === null || (state.priceCents !== null && state.priceCents >= reserve)
+}
+
+export function decide(state: LotState, command: Command, now: EpochMs): Decision {
+  let seq = state.lastSeq
+  const next = () => ++seq
+
+  switch (command.type) {
+    case "open": {
+      if (state.status !== "scheduled") return reject("lot_not_open")
+      if (now < state.opensAt) return reject("too_early")
+      return accept([{ type: "lot_opened", seq: next(), at: now }])
+    }
+
+    case "pause": {
+      if (state.status !== "open") return reject("lot_not_open")
+      return accept([{ type: "lot_paused", seq: next(), at: now, actorId: command.actorId, reason: command.reason }])
+    }
+
+    case "resume": {
+      if (state.status !== "paused" || state.pausedAt === null) return reject("lot_not_open")
+      const closesAt = state.closesAt + (now - state.pausedAt)
+      return accept([
+        { type: "lot_resumed", seq: next(), at: now, actorId: command.actorId, reason: command.reason, closesAt },
+      ])
+    }
+
+    case "close": {
+      if (state.status !== "open") return reject("lot_not_open")
+      if (now < state.closesAt) return reject("too_early")
+      const sold = state.leaderId !== null && reserveMet(state)
+      return accept([
+        {
+          type: "lot_closed",
+          seq: next(),
+          at: now,
+          outcome: sold ? "sold" : "passed_in",
+          priceCents: state.priceCents,
+          leaderId: state.leaderId,
+        },
+      ])
+    }
+
+    case "place_bid":
+      return decideBid(state, command.bidder, command.maxCents, now)
+  }
+
+  function accept(events: LotEvent[]): Decision {
+    return { ok: true, events }
+  }
+  function reject(reason: RejectReason): Decision {
+    return { ok: false, reason, events: [] }
+  }
+}
+
+function decideBid(state: LotState, bidder: BidderContext, maxCents: Cents, now: EpochMs): Decision {
+  const { config } = state
+  const seq = state.lastSeq + 1
+
+  const rejection = validateBid(state, bidder, maxCents, now)
+  if (rejection) {
+    return {
+      ok: false,
+      reason: rejection,
+      events: [{ type: "bid_rejected", seq, at: now, bidderId: bidder.bidderId, maxCents, reason: rejection }],
+    }
+  }
+
+  let leaderId: string
+  let leaderMaxCents: Cents
+  let leaderSeq: number
+  let runnerUpMaxCents: Cents | null
+
+  if (state.leaderId === null || state.leaderMaxCents === null) {
+    // First bid.
+    leaderId = bidder.bidderId
+    leaderMaxCents = maxCents
+    leaderSeq = seq
+    runnerUpMaxCents = null
+  } else if (state.leaderId === bidder.bidderId) {
+    // Leader raising their own maximum.
+    leaderId = state.leaderId
+    leaderMaxCents = maxCents
+    leaderSeq = seq
+    runnerUpMaxCents = state.runnerUpMaxCents
+  } else if (maxCents > state.leaderMaxCents) {
+    // New leader; the old leader's maximum becomes the runner-up.
+    leaderId = bidder.bidderId
+    leaderMaxCents = maxCents
+    leaderSeq = seq
+    runnerUpMaxCents = state.leaderMaxCents
+  } else {
+    // Lower or equal maximum: the leader stays (earlier maximum wins ties).
+    leaderId = state.leaderId
+    leaderMaxCents = state.leaderMaxCents
+    leaderSeq = state.leaderSeq ?? seq
+    runnerUpMaxCents = Math.max(state.runnerUpMaxCents ?? 0, maxCents)
+  }
+
+  let priceCents = proxyPrice(config, leaderMaxCents, runnerUpMaxCents)
+  // Never move the price backwards.
+  if (state.priceCents !== null && priceCents < state.priceCents) priceCents = state.priceCents
+
+  const events: LotEvent[] = [
+    {
+      type: "bid_accepted",
+      seq,
+      at: now,
+      bidderId: bidder.bidderId,
+      maxCents,
+      priceCents,
+      leaderId,
+      leaderMaxCents,
+      leaderSeq,
+      runnerUpMaxCents,
+    },
+  ]
+
+  if (state.closesAt - now < config.softCloseMs) {
+    events.push({ type: "lot_extended", seq: seq + 1, at: now, closesAt: now + config.softCloseMs })
+  }
+
+  return { ok: true, events }
+}
+
+/**
+ * Second-price proxy rule: the leader pays one increment above the runner-up's
+ * maximum, capped at their own maximum (equal maximums: that amount). With no
+ * runner-up they pay the opening price. A leading maximum at or above the
+ * reserve lifts the price to at least the reserve.
+ */
+export function proxyPrice(config: LotConfig, leaderMaxCents: Cents, runnerUpMaxCents: Cents | null): Cents {
+  let price =
+    runnerUpMaxCents === null
+      ? config.startCents
+      : Math.min(leaderMaxCents, runnerUpMaxCents + incrementAt(config.increments, runnerUpMaxCents))
+  const reserve = config.reserveCents
+  if (reserve !== null && leaderMaxCents >= reserve && price < reserve) price = reserve
+  return price
+}
+
+function validateBid(state: LotState, bidder: BidderContext, maxCents: Cents, now: EpochMs): RejectReason | null {
+  if (state.status === "closed") return "lot_closed"
+  if (state.status !== "open") return "lot_not_open"
+  if (now >= state.closesAt) return "lot_closed"
+  if (!Number.isInteger(maxCents) || maxCents <= 0 || maxCents % 100 !== 0) return "invalid_amount"
+  if (!bidder.approvedForSale) return "not_approved"
+  if (bidder.connectedToVendor || bidder.bidderId === state.config.vendorId) return "vendor_connected"
+  if (maxCents > bidder.limitCents) return "over_limit"
+  if (state.leaderId === bidder.bidderId) {
+    if (state.leaderMaxCents !== null && maxCents <= state.leaderMaxCents) return "must_raise_maximum"
+    return null
+  }
+  if (maxCents < minimumNextBid(state)) return "below_minimum"
+  return null
+}
+
+export function evolve(state: LotState, event: LotEvent): LotState {
+  if (event.seq !== state.lastSeq + 1) {
+    throw new Error(`Event out of order: expected seq ${state.lastSeq + 1}, got ${event.seq}`)
+  }
+  const base = { ...state, lastSeq: event.seq }
+  switch (event.type) {
+    case "lot_opened":
+      return { ...base, status: "open" }
+    case "bid_accepted":
+      return {
+        ...base,
+        priceCents: event.priceCents,
+        leaderId: event.leaderId,
+        leaderMaxCents: event.leaderMaxCents,
+        leaderSeq: event.leaderSeq,
+        runnerUpMaxCents: event.runnerUpMaxCents,
+        bidCount: state.bidCount + 1,
+      }
+    case "bid_rejected":
+      return base
+    case "lot_extended":
+      return { ...base, closesAt: event.closesAt }
+    case "lot_paused":
+      return { ...base, status: "paused", pausedAt: event.at }
+    case "lot_resumed":
+      return { ...base, status: "open", pausedAt: null, closesAt: event.closesAt }
+    case "lot_closed":
+      return { ...base, status: "closed", outcome: event.outcome }
+  }
+}
+
+export function replay(initial: LotState, events: readonly LotEvent[]): LotState {
+  return events.reduce(evolve, initial)
+}
+
+/**
+ * Independent audit: walks the log, re-decides every recorded command from the
+ * state before it, and reports any event the engine would not have produced.
+ * Bidder eligibility is taken as recorded (it was checked against data outside the lot).
+ */
+export function verifyLog(initial: LotState, events: readonly LotEvent[]): string[] {
+  const problems: string[] = []
+  let state = initial
+  let i = 0
+  while (i < events.length) {
+    const event = events[i]
+    if (event.type === "bid_rejected") {
+      // Audit record only: it never changes price or leader.
+      state = evolve(state, event)
+      i += 1
+      continue
+    }
+    const command = commandFor(event)
+    if (command) {
+      const decision = decide(state, command, event.at)
+      const expected = decision.events
+      const actual = events.slice(i, i + Math.max(expected.length, 1))
+      if (canonicalJson(expected) !== canonicalJson(actual)) {
+        problems.push(`seq ${event.seq}: log does not match engine decision`)
+        return problems
+      }
+      for (const e of actual) state = evolve(state, e)
+      i += actual.length
+    } else {
+      // lot_extended is only valid as part of a bid decision, which consumes it above.
+      problems.push(`seq ${event.seq}: unexpected ${event.type} event`)
+      return problems
+    }
+  }
+  return problems
+}
+
+const RECORDED_ELIGIBLE = (bidderId: string): BidderContext => ({
+  bidderId,
+  approvedForSale: true,
+  limitCents: Number.MAX_SAFE_INTEGER,
+  connectedToVendor: false,
+})
+
+function commandFor(event: LotEvent): Command | null {
+  switch (event.type) {
+    case "lot_opened":
+      return { type: "open" }
+    case "bid_accepted":
+      return { type: "place_bid", bidder: RECORDED_ELIGIBLE(event.bidderId), maxCents: event.maxCents }
+    case "bid_rejected":
+      // Rejections are audit records; re-deciding them needs the eligibility data of the time.
+      return null
+    case "lot_paused":
+      return { type: "pause", actorId: event.actorId, reason: event.reason }
+    case "lot_resumed":
+      return { type: "resume", actorId: event.actorId, reason: event.reason }
+    case "lot_closed":
+      return { type: "close" }
+    case "lot_extended":
+      return null
+  }
+}
+
+/** Public view of a lot: never exposes the leader's maximum. */
+export function publicView(state: LotState, viewerId?: string) {
+  return {
+    lotId: state.config.lotId,
+    status: state.status,
+    currency: state.config.currency,
+    priceCents: state.priceCents,
+    minimumNextBidCents: minimumNextBid(state),
+    reserveMet: state.config.reserveCents === null ? null : reserveMet(state),
+    closesAt: state.closesAt,
+    bidCount: state.bidCount,
+    seq: state.lastSeq,
+    youLead: viewerId !== undefined && state.leaderId === viewerId,
+    outcome: state.outcome,
+  }
+}
