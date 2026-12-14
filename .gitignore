@@ -28,3 +28,6 @@ coverage/
 # Local archives and handoff bundles (not source; contents unreviewed)
 *.tar.gz
 *.zip
+
+# Uploaded files (local development storage)
+/storage/

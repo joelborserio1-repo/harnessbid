@@ -260,7 +260,7 @@ export function PageFrame({ children }: { children: React.ReactNode }) {
   )
 }
 
-function PageHero({ eyebrow, title, description }: { eyebrow?: string; title: string; description: string }) {
+export function PageHero({ eyebrow, title, description }: { eyebrow?: string; title: string; description: string }) {
   return (
     <section className="bg-primary py-10 sm:py-12 lg:py-16">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

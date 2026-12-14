@@ -1,43 +1,61 @@
 /**
- * HarnessBid engine worker: opens and closes lots on time and relays lot updates
- * to Supabase Realtime. Run one or more alongside the web app:
- *   npm run engine:worker
- * Needs HARNESSBID_DATABASE_URL, NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
+ * HarnessBid worker: opens and closes lots on time, relays lot updates to browsers
+ * (Postgres NOTIFY -> app servers -> Server-Sent Events), turns lot events into
+ * notifications, and sends queued email. Run alongside the web app:
+ *   npm run worker
+ * Needs DATABASE_URL. Several workers can run at once safely.
  */
-import { getEnginePool } from "../lib/auction/db"
-import { relayOutbox, supabaseBroadcastPublisher } from "../lib/auction/relay"
+import { getPool } from "../lib/db/pool"
+import { pgNotifyPublisher, relayOutbox } from "../lib/auction/relay"
 import { runScheduler } from "../lib/auction/scheduler"
+import { logTransport, sendPendingEmails } from "../lib/notify/send"
 
-const TICK_MS = Number(process.env.ENGINE_TICK_MS ?? 500)
+const TICK_MS = Number(process.env.WORKER_TICK_MS ?? 500)
+
+type Step = { name: string; every: number; run: () => Promise<unknown> }
 
 async function main() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required")
-  const pool = getEnginePool()
-  const publisher = supabaseBroadcastPublisher(url, key)
+  const pool = getPool()
+  const publisher = pgNotifyPublisher(pool)
+  const steps: Step[] = [
+    { name: "scheduler", every: 1, run: () => runScheduler(pool) },
+    {
+      name: "relay",
+      every: 1,
+      run: async () => {
+        while ((await relayOutbox(pool, publisher)) > 0) {
+          // Drain the backlog before sleeping.
+        }
+      },
+    },
+    { name: "email", every: 4, run: () => sendPendingEmails(pool, logTransport) },
+  ]
+
   let running = true
   const stop = () => {
     running = false
   }
   process.on("SIGINT", stop)
   process.on("SIGTERM", stop)
+  console.log(`HarnessBid worker started (tick ${TICK_MS} ms)`)
 
-  console.log(`engine worker started (tick ${TICK_MS} ms)`)
-  while (running) {
-    try {
-      const { opened, closed } = await runScheduler(pool)
-      if (opened.length || closed.length) console.log(JSON.stringify({ opened, closed }))
-      while ((await relayOutbox(pool, publisher)) > 0) {
-        // Drain the backlog before sleeping.
+  for (let tick = 0; running; tick++) {
+    for (const step of steps) {
+      if (tick % step.every !== 0) continue
+      try {
+        const result = await step.run()
+        if (step.name === "scheduler") {
+          const r = result as { opened: string[]; closed: string[] }
+          if (r.opened.length || r.closed.length) console.log(JSON.stringify(r))
+        }
+      } catch (error) {
+        console.error(`worker step ${step.name} failed`, error)
       }
-    } catch (error) {
-      console.error("engine tick failed", error)
     }
     await new Promise((resolve) => setTimeout(resolve, TICK_MS))
   }
   await pool.end()
-  console.log("engine worker stopped")
+  console.log("HarnessBid worker stopped")
 }
 
 main().catch((error) => {

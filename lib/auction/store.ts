@@ -194,7 +194,7 @@ async function loadBidderContext(client: PoolClient, row: LotRow, bidderId: stri
   const { rows } = await client.query<{ status: string; limit_cents: string; connected: boolean }>(
     `select status, limit_cents, ($3::text = any(connected_vendor_ids::text[])) as connected
        from public.sale_registrations
-      where sale_event_id = $1 and profile_id = $2`,
+      where sale_event_id = $1 and user_id = $2`,
     [row.sale_event_id, bidderId, vendorId],
   )
   const reg = rows[0]

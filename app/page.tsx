@@ -13,7 +13,7 @@ import {
   getHorseAuctions,
   getMarketplaceCategories,
   getMarketplaceListings,
-} from "@/lib/supabase/queries"
+} from "@/lib/data/catalogue"
 
 export const dynamic = "force-dynamic"
 

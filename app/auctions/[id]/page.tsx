@@ -3,7 +3,7 @@ import { Footer } from "@/components/footer"
 import { AuctionListingDetail } from "@/components/listing-detail"
 import { EmptyStatePage } from "@/components/static-pages"
 import { Gavel } from "lucide-react"
-import { getHorseAuction } from "@/lib/supabase/queries"
+import { getHorseAuction } from "@/lib/data/catalogue"
 
 export default async function AuctionDetailPage({
   params,

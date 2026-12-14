@@ -3,7 +3,7 @@ import { Footer } from "@/components/footer"
 import { AuctionBrowse } from "@/components/auction-browse"
 import { EmptyStatePage } from "@/components/static-pages"
 import { Search } from "lucide-react"
-import { getHorseAuctions } from "@/lib/supabase/queries"
+import { getHorseAuctions } from "@/lib/data/catalogue"
 
 export default async function AuctionsPage({
   searchParams,

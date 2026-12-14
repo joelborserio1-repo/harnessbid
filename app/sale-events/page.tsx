@@ -1,6 +1,6 @@
 import { EmptyStatePage } from "@/components/static-pages"
 import { SaleEventsList } from "@/components/sale-events-list"
-import { getSaleEvents } from "@/lib/supabase/queries"
+import { getSaleEvents } from "@/lib/data/catalogue"
 import { Building2, Search } from "lucide-react"
 
 export default async function SaleEventsPage() {

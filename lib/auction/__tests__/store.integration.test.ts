@@ -14,18 +14,18 @@ import { DEFAULT_INCREMENTS } from "../increments"
 import { createEngineLot, placeBid, readLot, readLotEvents, runLotCommand } from "../store"
 import type { LotConfig } from "../types"
 import { IdempotencyConflictError } from "../store"
-import { resetEngineSchema, TEST_DATABASE_URL } from "./pg-harness"
+import { createLotRow, createSaleFixture, registerBidder as register, resetDatabase, TEST_DATABASE_URL, type SaleFixture } from "./pg-harness"
 
 const url = TEST_DATABASE_URL
 
 describe.skipIf(!url)("auction store (Postgres)", () => {
   let pool: Pool
-  const saleId = randomUUID()
-  const vendorId = randomUUID()
+  let fixture: SaleFixture
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: url, max: 20 })
-    await resetEngineSchema(pool)
+    await resetDatabase(pool)
+    fixture = await createSaleFixture(pool)
   })
 
   afterAll(async () => {
@@ -33,7 +33,7 @@ describe.skipIf(!url)("auction store (Postgres)", () => {
   })
 
   async function newLot(opts: { reserveCents?: number | null; openForMs?: number; softCloseMs?: number } = {}) {
-    const lotId = randomUUID()
+    const lotId = await createLotRow(pool, fixture)
     const { rows } = await pool.query<{ now_ms: string }>(`select (extract(epoch from clock_timestamp())*1000)::bigint as now_ms`)
     const now = Number(rows[0].now_ms)
     const config: LotConfig = {
@@ -43,21 +43,16 @@ describe.skipIf(!url)("auction store (Postgres)", () => {
       reserveCents: opts.reserveCents ?? null,
       increments: DEFAULT_INCREMENTS,
       softCloseMs: opts.softCloseMs ?? 120_000,
-      vendorId,
+      vendorId: fixture.vendorId,
     }
-    const initial = await createEngineLot(pool, { config, opensAt: now - 1000, closesAt: now + (opts.openForMs ?? 600_000), saleEventId: saleId })
+    const initial = await createEngineLot(pool, { config, opensAt: now - 1000, closesAt: now + (opts.openForMs ?? 600_000), saleEventId: fixture.saleId })
     const opened = await runLotCommand(pool, lotId, { type: "open" })
     expect(opened.ok).toBe(true)
     return { lotId, initial }
   }
 
   async function registerBidder(limitCents = 10_000_000_00, status = "approved") {
-    const id = randomUUID()
-    await pool.query(
-      `insert into public.sale_registrations (sale_event_id, profile_id, status, limit_cents) values ($1, $2, $3, $4)`,
-      [saleId, id, status, limitCents],
-    )
-    return id
+    return register(pool, fixture.saleId, { limitCents, status })
   }
 
   it("accepts an approved bid and rejects an unregistered bidder, logging both", async () => {

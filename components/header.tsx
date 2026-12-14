@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { authClient } from "@/lib/auth/client"
 import { 
   Search, 
   User, 
@@ -57,6 +59,15 @@ const otherCategories = [
 
 export function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const router = useRouter()
+  const { data: session } = authClient.useSession()
+  const user = session?.user
+  const isAdmin = (user as { role?: string } | undefined)?.role === "admin"
+  async function signOut() {
+    await authClient.signOut()
+    router.push("/")
+    router.refresh()
+  }
   const homeHref = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/`
 
   return (
@@ -164,17 +175,40 @@ export function Header() {
                 <span className="sr-only">Watchlist</span>
               </Link>
             </Button>
-            <Link href="/login">
-              <Button variant="ghost" className="text-primary-foreground/70 hover:text-primary-foreground hover:bg-primary-foreground/10">
-                <User className="mr-2 h-4 w-4" />
-                Login
-              </Button>
-            </Link>
-            <Link href="/register">
-              <Button className="bg-accent text-accent-foreground hover:bg-accent/90">
-                Register
-              </Button>
-            </Link>
+            {user ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" className="text-primary-foreground/80 hover:text-primary-foreground hover:bg-primary-foreground/10">
+                    <User className="mr-2 h-4 w-4" />
+                    {user.name.split(" ")[0]}
+                    <ChevronDown className="ml-1 h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuItem asChild><Link href="/account">Your account</Link></DropdownMenuItem>
+                  <DropdownMenuItem asChild><Link href="/watchlist">Watchlist</Link></DropdownMenuItem>
+                  <DropdownMenuItem asChild><Link href="/account/notifications">Notifications</Link></DropdownMenuItem>
+                  <DropdownMenuItem asChild><Link href="/dashboard/listings">Your listings</Link></DropdownMenuItem>
+                  {isAdmin && <DropdownMenuItem asChild><Link href="/admin">Admin</Link></DropdownMenuItem>}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={signOut}>Sign out</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <>
+                <Link href="/login">
+                  <Button variant="ghost" className="text-primary-foreground/70 hover:text-primary-foreground hover:bg-primary-foreground/10">
+                    <User className="mr-2 h-4 w-4" />
+                    Sign in
+                  </Button>
+                </Link>
+                <Link href="/register">
+                  <Button className="bg-accent text-accent-foreground hover:bg-accent/90">
+                    Register
+                  </Button>
+                </Link>
+              </>
+            )}
           </div>
 
           {/* Mobile Menu Button */}
@@ -233,19 +267,51 @@ export function Header() {
                 <Heart className="h-5 w-5" />
                 Watchlist
               </Link>
-              <Link 
-                href="/login" 
-                className="flex items-center gap-2 px-4 py-2 text-primary-foreground/80 hover:bg-primary-foreground/10 rounded-md"
-                onClick={() => setIsMobileMenuOpen(false)}
-              >
-                <User className="h-5 w-5" />
-                Login
-              </Link>
-              <Link href="/register" onClick={() => setIsMobileMenuOpen(false)}>
-                <Button className="w-full mt-2 bg-accent text-accent-foreground hover:bg-accent/90">
-                  Register
-                </Button>
-              </Link>
+              {user ? (
+                <>
+                  <Link
+                    href="/account"
+                    className="flex items-center gap-2 px-4 py-2 text-primary-foreground/80 hover:bg-primary-foreground/10 rounded-md"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                  >
+                    <User className="h-5 w-5" />
+                    Your account
+                  </Link>
+                  {isAdmin && (
+                    <Link
+                      href="/admin"
+                      className="flex items-center gap-2 px-4 py-2 text-primary-foreground/80 hover:bg-primary-foreground/10 rounded-md"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                    >
+                      <Shield className="h-5 w-5" />
+                      Admin
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    className="flex items-center gap-2 px-4 py-2 text-left text-primary-foreground/80 hover:bg-primary-foreground/10 rounded-md"
+                    onClick={() => { setIsMobileMenuOpen(false); signOut() }}
+                  >
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    className="flex items-center gap-2 px-4 py-2 text-primary-foreground/80 hover:bg-primary-foreground/10 rounded-md"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                  >
+                    <User className="h-5 w-5" />
+                    Sign in
+                  </Link>
+                  <Link href="/register" onClick={() => setIsMobileMenuOpen(false)}>
+                    <Button className="w-full mt-2 bg-accent text-accent-foreground hover:bg-accent/90">
+                      Register
+                    </Button>
+                  </Link>
+                </>
+              )}
             </nav>
           </div>
         )}

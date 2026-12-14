@@ -7,12 +7,12 @@ import { Footer } from "@/components/footer"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import type { SellerStorefront } from "@/lib/supabase/queries"
+import type { SellerStorefront } from "@/lib/data/catalogue"
 
 function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("en-US", {
+  return new Intl.NumberFormat("en-AU", {
     style: "currency",
-    currency: "USD",
+    currency: "AUD",
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(amount)
@@ -102,7 +102,7 @@ export function SellerStorefrontPage({ storefront }: { storefront: SellerStorefr
                 <Building2 className="mx-auto mb-4 h-9 w-9 text-primary" />
                 <h2 className="font-sora text-xl font-semibold text-foreground">No public seller activity yet</h2>
                 <p className="mx-auto mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-                  Verified seller details are connected. Active listings and sale events will appear here when published through Supabase.
+                  This seller's horses and sale entries will appear here when they're published.
                 </p>
                 <div className="mt-5 flex flex-wrap justify-center gap-3">
                   <Link href="/marketplace">

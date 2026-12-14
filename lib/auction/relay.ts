@@ -43,26 +43,20 @@ export async function relayOutbox(pool: Pool, publisher: Publisher, batchSize = 
   }
 }
 
+export const LOT_UPDATES_CHANNEL = "lot_updates"
+
 /**
- * Supabase Realtime broadcast over HTTP. Browsers subscribe to the channel named
- * by the topic (e.g. `lot:<id>`) and receive `lot_update` events.
- * Needs the service role key: run only in the server-side worker.
+ * Publishes through Postgres NOTIFY. Every app server LISTENs on the channel and pushes
+ * updates to its connected browsers over Server-Sent Events (see lib/realtime/hub.ts).
+ * No third-party real-time service is needed; to scale past one region, swap this for a
+ * hosted broker with the same Publisher interface.
  */
-export function supabaseBroadcastPublisher(supabaseUrl: string, serviceRoleKey: string): Publisher {
+export function pgNotifyPublisher(pool: Pool): Publisher {
   return {
     async publish(messages) {
-      const response = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          apikey: serviceRoleKey,
-          authorization: `Bearer ${serviceRoleKey}`,
-        },
-        body: JSON.stringify({
-          messages: messages.map((m) => ({ topic: m.topic, event: "lot_update", payload: m.payload, private: false })),
-        }),
-      })
-      if (!response.ok) throw new Error(`Realtime broadcast failed: ${response.status} ${await response.text()}`)
+      for (const m of messages) {
+        await pool.query(`select pg_notify($1, $2)`, [LOT_UPDATES_CHANNEL, JSON.stringify({ topic: m.topic, payload: m.payload })])
+      }
     },
   }
 }

@@ -41,7 +41,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion"
-import type { MarketplaceCard, MarketplaceCategory } from "@/lib/supabase/queries"
+import type { MarketplaceCard, MarketplaceCategory } from "@/lib/data/catalogue"
 
 const conditions = [
   { id: "new", name: "New", count: 234 },
@@ -59,9 +59,9 @@ const locations = [
 ]
 
 function formatCurrency(amount: number) {
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat('en-AU', {
     style: 'currency',
-    currency: 'USD',
+    currency: 'AUD',
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(amount)
@@ -474,7 +474,7 @@ export function MarketplaceBrowse({ listings, categories }: { listings: Marketpl
                 <Search className="mx-auto mb-4 h-8 w-8 text-primary" />
                 <h2 className="font-sora text-xl font-semibold text-foreground">No marketplace listings are published yet</h2>
                 <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                  Supabase marketplace rows with published status, seller data, category, and images will appear here.
+                  No equipment is listed right now. Check back soon.
                 </p>
                 <Link href="/sell/equipment">
                   <Button className="mt-5 bg-accent text-accent-foreground hover:bg-accent/90">

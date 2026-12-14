@@ -7,20 +7,25 @@ import { DEFAULT_INCREMENTS } from "../increments"
 import { relayOutbox, type OutboxMessage } from "../relay"
 import { runScheduler } from "../scheduler"
 import { createEngineLot, readLot } from "../store"
-import { dbNow, resetEngineSchema, TEST_DATABASE_URL } from "./pg-harness"
+import { createLotRow, createSaleFixture, dbNow, registerBidder, resetDatabase, TEST_DATABASE_URL, type SaleFixture } from "./pg-harness"
 
 describe.skipIf(!TEST_DATABASE_URL)("bid API, relay and scheduler (Postgres)", () => {
   let pool: Pool
   let deps: HttpDeps
-  const saleId = randomUUID()
+  let fixture: SaleFixture
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: TEST_DATABASE_URL, max: 10 })
-    await resetEngineSchema(pool)
+    await resetDatabase(pool)
+    fixture = await createSaleFixture(pool)
     // Test auth: the bearer token is the user id.
     deps = {
       pool,
-      authenticate: async (req) => /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? null,
+      authenticate: async (req) => {
+        const userId = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1]
+        if (!userId) return null
+        return { userId, mfaEnabled: !userId.startsWith("00000000"), signedInAt: Date.now() - (req.headers.has("x-stale") ? 3_600_000 : 0) }
+      },
     }
   })
 
@@ -29,7 +34,7 @@ describe.skipIf(!TEST_DATABASE_URL)("bid API, relay and scheduler (Postgres)", (
   })
 
   async function lot(opts: { opensInMs?: number; closesInMs?: number } = {}) {
-    const lotId = randomUUID()
+    const lotId = await createLotRow(pool, fixture)
     const now = await dbNow(pool)
     await createEngineLot(pool, {
       config: {
@@ -39,26 +44,21 @@ describe.skipIf(!TEST_DATABASE_URL)("bid API, relay and scheduler (Postgres)", (
         reserveCents: null,
         increments: DEFAULT_INCREMENTS,
         softCloseMs: 0,
-        vendorId: randomUUID(),
+        vendorId: fixture.vendorId,
       },
       opensAt: now + (opts.opensInMs ?? -1000),
       closesAt: now + (opts.closesInMs ?? 600_000),
-      saleEventId: saleId,
+      saleEventId: fixture.saleId,
     })
     return lotId
   }
 
   async function bidder() {
-    const id = randomUUID()
-    await pool.query(
-      `insert into public.sale_registrations (sale_event_id, profile_id, status, limit_cents) values ($1, $2, 'approved', 100000000)`,
-      [saleId, id],
-    )
-    return id
+    return registerBidder(pool, fixture.saleId, { limitCents: 1_000_000_00 })
   }
 
-  function bidRequest(userId: string | null, body: unknown, key: string | null = randomUUID()) {
-    const headers: Record<string, string> = { "content-type": "application/json" }
+  function bidRequest(userId: string | null, body: unknown, key: string | null = randomUUID(), extra: Record<string, string> = {}) {
+    const headers: Record<string, string> = { "content-type": "application/json", ...extra }
     if (userId) headers.authorization = `Bearer ${userId}`
     if (key) headers["idempotency-key"] = key
     return new Request("http://test/api/lots/x/bids", { method: "POST", headers, body: JSON.stringify(body) })
@@ -96,6 +96,27 @@ describe.skipIf(!TEST_DATABASE_URL)("bid API, relay and scheduler (Postgres)", (
     const b = await bidder()
     const low = await handlePlaceBid(bidRequest(b, { maxCents: 1000_00 }), lotId, deps)
     expect(low.status).toBe(422)
+  })
+
+  it("POST /bids: MFA required, step-up over A$50,000, per-bidder rate limit", async () => {
+    const lotId = await lot()
+    await runScheduler(pool)
+    const noMfa = "00000000-0000-4000-8000-000000000001"
+    const r1 = await handlePlaceBid(bidRequest(noMfa, { maxCents: 2000_00 }), lotId, deps)
+    expect(r1.status).toBe(403)
+    expect(await r1.json()).toMatchObject({ error: "mfa_required" })
+
+    const a = await bidder()
+    const stale = await handlePlaceBid(bidRequest(a, { maxCents: 60_000_00 }, randomUUID(), { "x-stale": "1" }), lotId, deps)
+    expect(stale.status).toBe(403)
+    expect(await stale.json()).toMatchObject({ error: "step_up_required" })
+    expect((await handlePlaceBid(bidRequest(a, { maxCents: 60_000_00 }), lotId, deps)).status).toBe(201)
+
+    const statuses: number[] = []
+    for (let i = 0; i < 10; i++) {
+      statuses.push((await handlePlaceBid(bidRequest(a, { maxCents: (61_000 + i * 1000) * 100 }), lotId, deps)).status)
+    }
+    expect(statuses).toContain(429)
   })
 
   it("POST /bids: retries replay, a key reused by someone else is refused", async () => {

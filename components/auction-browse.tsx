@@ -5,12 +5,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import type { HorseAuctionCard } from "@/lib/supabase/queries"
+import type { HorseAuctionCard } from "@/lib/data/catalogue"
 
 function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("en-US", {
+  return new Intl.NumberFormat("en-AU", {
     style: "currency",
-    currency: "USD",
+    currency: "AUD",
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(amount)
@@ -71,7 +71,7 @@ export function AuctionBrowse({ auctions }: { auctions: HorseAuctionCard[] }) {
               <Gavel className="mx-auto mb-4 h-8 w-8 text-primary" />
               <h2 className="font-sora text-xl font-semibold text-foreground">No horse auctions are live yet</h2>
               <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                Supabase horse auction rows will appear here when auctions are scheduled or live and connected to published horse listings.
+                There are no horses up for auction right now. New sales are announced on the sale events page.
               </p>
               <Link href="/sell/horse">
                 <Button className="mt-5 bg-accent text-accent-foreground hover:bg-accent/90">

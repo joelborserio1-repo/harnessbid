@@ -3,7 +3,7 @@ import { Footer } from "@/components/footer"
 import { MarketplaceBrowse } from "@/components/marketplace-browse"
 import { EmptyStatePage } from "@/components/static-pages"
 import { Search } from "lucide-react"
-import { getMarketplaceCategories, getMarketplaceListings } from "@/lib/supabase/queries"
+import { getMarketplaceCategories, getMarketplaceListings } from "@/lib/data/catalogue"
 
 export default async function MarketplacePage({
   searchParams,

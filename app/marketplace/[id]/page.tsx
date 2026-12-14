@@ -1,7 +1,7 @@
 import { EquipmentListingDetail } from "@/components/listing-detail"
 import { EmptyStatePage, PageFrame, categoryPages } from "@/components/static-pages"
 import { Search } from "lucide-react"
-import { getMarketplaceListing } from "@/lib/supabase/queries"
+import { getMarketplaceListing } from "@/lib/data/catalogue"
 
 export default async function MarketplaceDetailPage({
   params,

@@ -6,7 +6,7 @@ import { Footer } from "@/components/footer"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import type { SellerSaleEvent } from "@/lib/supabase/queries"
+import type { SellerSaleEvent } from "@/lib/data/catalogue"
 
 function formatDate(value: string | null) {
   if (!value) return "Dates on request"

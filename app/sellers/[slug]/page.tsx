@@ -1,6 +1,6 @@
 import { SellerStorefrontPage } from "@/components/seller-storefront"
 import { EmptyStatePage } from "@/components/static-pages"
-import { getSellerStorefront } from "@/lib/supabase/queries"
+import { getSellerStorefront } from "@/lib/data/catalogue"
 import { Building2, Search } from "lucide-react"
 
 export default async function SellerPage({
@@ -31,7 +31,7 @@ export default async function SellerPage({
         icon={Building2}
         eyebrow="Seller profile"
         title={`${name} is not public yet`}
-        description="Seller storefronts appear after the account is active, verified, and available through Supabase public read policies."
+        description="This seller doesn't have a public storefront yet."
         primary={{ label: "Browse marketplace", href: "/marketplace" }}
         secondary={{ label: "Contact HarnessBid", href: "/contact", variant: "outline" }}
       />

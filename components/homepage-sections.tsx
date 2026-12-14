@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
-import type { HorseAuctionCard, MarketplaceCard, MarketplaceCategory } from "@/lib/supabase/queries"
+import type { HorseAuctionCard, MarketplaceCard, MarketplaceCategory } from "@/lib/data/catalogue"
 
 const assetPath = (path: string) => `${process.env.NEXT_PUBLIC_BASE_PATH || ""}${path}`
 
@@ -32,9 +32,9 @@ const enterpriseSellers = [
 ]
 
 function formatCurrency(amount: number) {
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat('en-AU', {
     style: 'currency',
-    currency: 'USD',
+    currency: 'AUD',
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(amount)
@@ -139,7 +139,7 @@ export function FeaturedHorseAuctions({ auctions }: { auctions: HorseAuctionCard
               <Gavel className="mx-auto mb-4 h-8 w-8 text-primary" />
               <h3 className="font-sora text-xl font-semibold text-foreground">No horse auctions are live yet</h3>
               <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                Published horse auctions from Supabase will appear here once listings, images, sellers, and auction timing are connected.
+                Horses entered in upcoming sales will appear here once the catalogue is published.
               </p>
               <Link href="/auctions">
                 <Button className="mt-5 bg-accent text-accent-foreground hover:bg-accent/90">
@@ -249,7 +249,7 @@ export function MarketplaceCategoryStrip({ categories }: { categories: Marketpla
               <ShoppingBag className="mx-auto mb-4 h-8 w-8 text-primary" />
               <h3 className="font-sora text-xl font-semibold text-foreground">No marketplace categories loaded</h3>
               <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                Seeded Supabase categories will appear here after migrations run and environment variables are configured.
+                Categories will appear here shortly.
               </p>
             </div>
           )}
@@ -307,7 +307,7 @@ export function LatestMarketplaceListings({ listings }: { listings: MarketplaceC
               <ShoppingBag className="mx-auto mb-4 h-8 w-8 text-primary" />
               <h3 className="font-sora text-xl font-semibold text-foreground">No marketplace listings are published yet</h3>
               <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                Published marketplace listings from Supabase will appear here with seller, category, price, and image data.
+                Equipment listings from HarnessBid sellers will appear here.
               </p>
               <Link href="/marketplace">
                 <Button className="mt-5 bg-accent text-accent-foreground hover:bg-accent/90">

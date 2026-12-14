@@ -11,6 +11,27 @@ import { IdempotencyConflictError, LotNotFoundError, placeBid, readLot } from ".
 export interface HttpDeps {
   pool: Pool
   authenticate: Authenticate
+  now?: () => number
+}
+
+export const STEP_UP_ABOVE_CENTS = 50_000_00
+export const STEP_UP_WINDOW_MS = 15 * 60_000
+export const BIDDER_LIMIT = { count: 8, seconds: 10 }
+export const LOT_LIMIT = { count: 120, seconds: 1 }
+
+async function rateLimited(pool: Pool, lotId: string, bidderId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ bidder: string; lot: string }>(
+    `select
+       count(*) filter (where bidder_id = $2 and created_at > now() - make_interval(secs => $3)) as bidder,
+       count(*) filter (where lot_id = $1 and created_at > now() - make_interval(secs => $4)) as lot
+     from bid_commands
+     where created_at > now() - make_interval(secs => greatest($3, $4)::double precision)
+       and (bidder_id = $2 or lot_id = $1)`,
+    [lotId, bidderId, BIDDER_LIMIT.seconds, LOT_LIMIT.seconds],
+  )
+  if (Number(rows[0].bidder) >= BIDDER_LIMIT.count) return "Too many bids from this account; wait a few seconds"
+  if (Number(rows[0].lot) >= LOT_LIMIT.count) return "This lot is very busy; try again in a moment"
+  return null
 }
 
 const uuid = z.string().uuid()
@@ -37,9 +58,13 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 
 /** POST /api/lots/:lotId/bids  body {"maxCents": number}, header Idempotency-Key: <uuid> */
 export async function handlePlaceBid(request: Request, lotId: string, deps: HttpDeps): Promise<Response> {
-  const bidderId = await deps.authenticate(request)
-  if (!bidderId) return json(401, { error: "unauthenticated" })
+  const viewer = await deps.authenticate(request)
+  if (!viewer) return json(401, { error: "unauthenticated" })
+  const bidderId = viewer.userId
   if (!uuid.safeParse(lotId).success) return json(404, { error: "lot_not_found" })
+  if (!viewer.mfaEnabled) {
+    return json(403, { error: "mfa_required", detail: "Set up an authenticator app before bidding" })
+  }
 
   const key = request.headers.get("idempotency-key")
   if (!key || !uuid.safeParse(key).success) {
@@ -54,6 +79,16 @@ export async function handlePlaceBid(request: Request, lotId: string, deps: Http
   }
   const parsed = bidBody.safeParse(body)
   if (!parsed.success) return json(400, { error: "invalid_body", detail: parsed.error.issues.map((i) => i.message) })
+
+  // Step-up (ACC-3): large bids need a recent sign-in, which includes the two-factor code.
+  const now = deps.now?.() ?? Date.now()
+  if (parsed.data.maxCents > STEP_UP_ABOVE_CENTS && now - viewer.signedInAt > STEP_UP_WINDOW_MS) {
+    return json(403, { error: "step_up_required", detail: "Sign in again to bid over A$50,000" })
+  }
+
+  // Rate limits (BID-5), counted in Postgres so they hold across app servers.
+  const limited = await rateLimited(deps.pool, lotId, bidderId)
+  if (limited) return json(429, { error: "rate_limited", detail: limited }, { "retry-after": "5" })
 
   try {
     const result = await placeBid(deps.pool, {
@@ -76,8 +111,8 @@ export async function handleGetLot(request: Request, lotId: string, deps: HttpDe
   if (!uuid.safeParse(lotId).success) return json(404, { error: "lot_not_found" })
   try {
     const state = await readLot(deps.pool, lotId)
-    const viewer = request.headers.has("authorization") ? await deps.authenticate(request) : null
-    return json(200, publicView(state, viewer ?? undefined))
+    const viewer = await deps.authenticate(request).catch(() => null)
+    return json(200, publicView(state, viewer?.userId))
   } catch (error) {
     if (error instanceof LotNotFoundError) return json(404, { error: "lot_not_found" })
     throw error
