@@ -112,7 +112,16 @@ export function Header() {
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-primary">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex h-18 items-center justify-between py-3">
+        <div className="flex h-16 items-center justify-between gap-2 py-3">
+          {/* Wordmark, left, as on Harnesslink */}
+          <a href={homeHref} className="flex shrink-0 items-center lg:mr-6">
+            <span 
+              className="wordmark text-2xl sm:text-3xl text-primary-foreground"
+            >
+              Harnessbid
+            </span>
+          </a>
+
           {/* Desktop Left Navigation */}
           <nav className="hidden lg:flex items-center gap-1 flex-1">
             <DropdownMenu>
@@ -190,18 +199,8 @@ export function Header() {
             </Link>
           </nav>
 
-          {/* Centered Logo */}
-          <a href={homeHref} className="flex items-center justify-center lg:absolute lg:left-1/2 lg:-translate-x-1/2">
-            <span 
-              className="text-2xl sm:text-3xl font-bold uppercase tracking-wide text-primary-foreground"
-              style={{ fontFamily: 'var(--font-cinzel)' }}
-            >
-              HarnessBid
-            </span>
-          </a>
-
           {/* Desktop Right Actions */}
-          <div className="hidden lg:flex items-center gap-2 flex-1 justify-end">
+          <div className="hidden lg:flex items-center gap-1 justify-end">
             <Button asChild variant="ghost" size="icon" className="text-primary-foreground/70 hover:text-primary-foreground hover:bg-primary-foreground/10">
               <Link href="/search">
                 <Search className="h-5 w-5" />

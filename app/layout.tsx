@@ -1,21 +1,13 @@
 import type { Metadata, Viewport } from 'next'
-import { Cinzel, Sora } from 'next/font/google'
+import { Barlow_Condensed, Heebo, Playfair_Display, Source_Sans_3 } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import './globals.css'
 
-const sora = Sora({ 
-  subsets: ["latin"],
-  variable: '--font-sora',
-  display: 'swap',
-  weight: ['400', '500', '600', '700'],
-})
-
-const cinzel = Cinzel({
-  subsets: ["latin"],
-  variable: '--font-cinzel',
-  display: 'swap',
-  weight: ['400', '600', '700'],
-})
+// Typography shared with Harnesslink (staging.harnesslink.com).
+const serif = Playfair_Display({ subsets: ['latin'], variable: '--hl-serif', display: 'swap', weight: ['600', '700'] })
+const label = Barlow_Condensed({ subsets: ['latin'], variable: '--hl-label', display: 'swap', weight: ['600', '700'] })
+const body = Source_Sans_3({ subsets: ['latin'], variable: '--hl-body', display: 'swap', weight: ['400', '600', '700'] })
+const ui = Heebo({ subsets: ['latin'], variable: '--hl-ui', display: 'swap', weight: ['500', '600', '700'] })
 
 export const metadata: Metadata = {
   title: 'HarnessBid | Standardbred auctions online',
@@ -29,7 +21,7 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  themeColor: '#00205F',
+  themeColor: '#00205E',
   width: 'device-width',
   initialScale: 1,
 }
@@ -40,7 +32,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className={`${sora.variable} ${cinzel.variable} bg-background`}>
+    <html lang="en" className={`${serif.variable} ${label.variable} ${body.variable} ${ui.variable} bg-background`}>
       <body className="font-sans antialiased">
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}

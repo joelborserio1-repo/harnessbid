@@ -43,10 +43,9 @@ export function Footer() {
         <div className="flex justify-center mb-10">
           <a href={homeHref}>
             <span 
-              className="text-3xl sm:text-4xl font-bold uppercase tracking-wide text-primary-foreground"
-              style={{ fontFamily: 'var(--font-cinzel)' }}
+              className="wordmark text-3xl sm:text-4xl text-primary-foreground"
             >
-              HarnessBid
+              Harnessbid
             </span>
           </a>
         </div>

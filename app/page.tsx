@@ -1,6 +1,6 @@
 import { Header } from "@/components/header"
 import { Footer } from "@/components/footer"
-import { HeroSection, HowItWorks, LotsSection, SalesSection, SellAndMarketplace } from "@/components/homepage-sections"
+import { HeroSection, HowItWorks, LotsSection, SellAndMarketplace } from "@/components/homepage-sections"
 import { getHorseAuctions, getMarketplaceCategories, getSaleEvents } from "@/lib/data/catalogue"
 
 export const dynamic = "force-dynamic"
@@ -16,8 +16,7 @@ export default async function HomePage() {
     <div className="min-h-screen flex flex-col">
       <Header />
       <main className="flex-1">
-        <HeroSection featured={current[0] ?? null} />
-        <SalesSection sales={current.slice(0, 3)} />
+        <HeroSection sales={current} />
         <LotsSection lots={lots.data ?? []} />
         <HowItWorks />
         <SellAndMarketplace categories={categories.data ?? []} />
