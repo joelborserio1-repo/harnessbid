@@ -11,6 +11,7 @@ import { runScheduler } from "../lib/auction/scheduler"
 import { processLotEvents, sendClosingSoonAlerts } from "../lib/notify/lot-notifier"
 import { logTransport, sendPendingEmails } from "../lib/notify/send"
 import { syncSaleStatuses } from "../lib/sales"
+import { runSettlementStep } from "../lib/settlements"
 import { Watchdog } from "../lib/ops/watchdog"
 import { auditLots } from "../lib/ops/audit"
 import { log } from "../lib/ops/log"
@@ -48,6 +49,8 @@ async function main() {
       },
     },
     { name: "closing-soon", every: 20, run: () => sendClosingSoonAlerts(pool) },
+    // Opens a settlement for each sold lot, sends overdue notices, applies held bank-detail changes.
+    { name: "settlements", every: 4, run: () => runSettlementStep(pool) },
     { name: "sale-status", every: 4, run: () => syncSaleStatuses(pool) },
     { name: "email", every: 4, run: () => sendPendingEmails(pool, logTransport) },
     // Audits each lot's log once it closes (about every 10 minutes); `npm run audit:lots -- --all` re-checks everything.
