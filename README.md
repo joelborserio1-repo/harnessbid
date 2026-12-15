@@ -42,6 +42,10 @@ npm run dev:live-sale             # opens in 30 s; first lot closes in 20 min
 | Sale builder, catalogue | `lib/sales.ts`, `app/admin/sales`, `app/sale-events/[slug]` |
 | Watchlist, notifications | `lib/watchlist.ts`, `lib/notify`, `app/watchlist`, `app/account/notifications` |
 | Fees, settlement (buyers pay vendors directly) | `lib/fees.ts`, `lib/settlements.ts`, `app/account/{purchases,sales,payment-details}`, `app/admin/settlements`, `app/pricing` |
+| Sale-day watchdog, health checks, log audit | `lib/ops`, `app/api/health`, `app/admin/status` |
+| Background jobs (alerts, email) on pg-boss | `lib/jobs` |
+| Error tracking and tracing (Sentry, OpenTelemetry) | `instrumentation.ts`, `instrumentation-client.ts`, `lib/ops/sentry-*.ts` |
+| CI, containers | `.github`, `Dockerfile`, `docker-compose.yml`, `deploy/` |
 | Database schema | `db/migrations` |
 | Old Supabase schema (reference only) | `legacy/supabase` |
 
@@ -55,6 +59,52 @@ npx tsc --noEmit -p tsconfig.json
 
 The Postgres tests drop and rebuild the schema of the database they're given; use a
 throwaway one.
+
+Other checks:
+
+```bash
+npm run audit:lots                # re-check closed lots' event logs (add -- --all for every lot)
+curl localhost:3000/api/health/ready   # database, worker heartbeat, live-update backlog, incidents
+```
+
+CI (`.github/workflows/ci.yml`) runs the typechecks, all tests against Postgres, the build,
+`npm audit` (fails on critical issues in production packages) and both Docker image builds
+on every pull request. It deploys nothing.
+
+## Reliability and operations
+
+Following the "Security, reliability and trust" section of the strategy doc:
+
+- **Sale-day watchdog** (`lib/ops/watchdog.ts`, in every worker). If the database goes down
+  for more than 10 s, is slow three checks running, or live updates fall more than 15 s
+  behind, it pauses every open lot and opens an incident. After an outage the pause is
+  backdated to the last good heartbeat, so each close is extended by the whole outage and a
+  lot due to close during it doesn't close with bidders locked out. Lots resume after a
+  minute of passing checks; an auctioneer's own pause is never resumed by it. Settings:
+  `WATCHDOG_*` in `.env.example`. Status: `/admin/status`.
+- **Event-log audit** (`lib/ops/audit.ts`). Every closed lot's hash chain, engine decisions
+  and final result are re-checked about every 10 minutes; results show on `/admin/status`.
+- **Job queue**: lot alerts and email run on [pg-boss](https://github.com/timgit/pg-boss)
+  in our own Postgres (no Redis), with exponential-backoff retries and dead-letter queues.
+  If the queue can't start, the worker sends them inline.
+- **Error tracking and tracing**: Sentry (`SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`) and
+  OpenTelemetry (`OTEL_EXPORTER_OTLP_ENDPOINT`), both off until set. Sentry is configured to
+  collect no personal data. The worker logs JSON lines.
+- **Live updates**: the app's own SSE stream by default; [Centrifugo](https://github.com/centrifugal/centrifugo)
+  when `CENTRIFUGO_API_URL`/`CENTRIFUGO_API_KEY` (worker) and `NEXT_PUBLIC_CENTRIFUGO_URL`
+  (browser) are set.
+
+## Containers
+
+```bash
+cp .env.example .env              # set BETTER_AUTH_SECRET and CENTRIFUGO_API_KEY
+docker compose up --build         # Postgres, Centrifugo, migrations, worker, web on :3000
+```
+
+`docker build --target web` and `--target worker` build the two images on their own. The
+compose file is for a local production-like stack; production uses managed Postgres
+(Multi-AZ) per the strategy doc. Docker and Centrifugo weren't available where this was
+written, so the images and compose file are checked by CI rather than run locally yet.
 
 ## Not built yet
 

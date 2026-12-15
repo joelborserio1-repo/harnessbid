@@ -38,14 +38,29 @@ Related code outside this folder:
 
 ## Real-time path
 
-bid committed → `engine_outbox` row (same transaction) → worker relay → `pg_notify('lot_updates')`
-→ each app server's hub → SSE to browsers watching that lot. If the stream can't connect within
-6 seconds (some proxies buffer or block it) the browser polls `GET /api/lots/:lotId` every 5 s.
-Behind nginx, `X-Accel-Buffering: no` is sent; other proxies may need buffering turned off for
-`/api/lots/*/stream`.
+bid committed → `engine_outbox` row (same transaction) → worker relay → publisher → browsers.
 
-This needs no third-party real-time service. To run app servers in several regions, replace
-`pgNotifyPublisher` with a hosted broker behind the same `Publisher` interface.
+- Default publisher: `pg_notify('lot_updates')` → each app server's hub → SSE to browsers
+  watching that lot. Behind nginx, `X-Accel-Buffering: no` is sent; other proxies may need
+  buffering turned off for `/api/lots/*/stream`.
+- Optional: Centrifugo (`lib/realtime/centrifugo.ts`), when `CENTRIFUGO_API_URL` and
+  `CENTRIFUGO_API_KEY` are set. The worker then publishes to both, so SSE clients keep
+  working during a switch-over; browsers use it when `NEXT_PUBLIC_CENTRIFUGO_URL` is set.
+
+A failed publish leaves the batch unpublished and the relay retries it; every message
+carries the lot's `seq`, and browsers ignore anything not newer. If no live feed connects
+within 6 seconds the browser polls `GET /api/lots/:lotId` every 5 s (it returns `serverNow`
+for the countdown).
+
+## Pauses and the watchdog
+
+`pause` takes an optional `effectiveFrom`. The platform watchdog (`lib/ops/watchdog.ts`,
+actor `WATCHDOG_ACTOR_ID`) uses it after a database outage to backdate the pause to when
+the outage began, so `resume` extends the close by the whole outage. The backdated time is
+stored on the `lot_paused` event as `pausedFrom` (only when set, so older logs hash the
+same), can't be in the future, before opening or at/after the close, and the store never
+backdates past the lot's last accepted change. `publicView` reports `pausedByPlatform` so
+the lot screen can say a technical check (not the auctioneer) paused bidding.
 
 ## Running it
 
@@ -54,7 +69,9 @@ npm run db:migrate
 npm run worker          # keep running alongside npm run dev
 ```
 
-Needs `DATABASE_URL` (see `.env.example`). Several workers can run at once safely.
+Needs `DATABASE_URL` (see `.env.example`). Several workers can run at once safely: the
+scheduler and relay re-check under row locks, the notifier cursor is locked, the watchdog's
+steps are idempotent (one open incident at a time), and pg-boss hands each job to one worker.
 
 ## Tests
 
@@ -70,9 +87,15 @@ createdb harnessbid_engine_test
 HARNESSBID_TEST_DATABASE_URL=postgres:///harnessbid_engine_test npm test
 ```
 
+`concurrency.integration.test.ts` fires hundreds of simultaneous bids (one lot, a bidding war
+for the same amount, and 20 lots at once) and checks every log verifies and replays, prices
+never fall, nothing is lost or duplicated, and there's exactly one leader. Every closed lot
+is also audited in production (`npm run audit:lots`).
+
 ## Not built yet
 
 - Two-person approval for voids and cancellations; bid void via replay
-- Admin controls on the live screen (pause, resume, withdraw after opening)
+- Admin controls on the live screen (pause, resume, withdraw after opening); the watchdog
+  pauses and resumes automatically, but there's no auctioneer button yet
 - Settlement, payments, KYC
 - Real email sending (the worker prints emails), SMS and push alerts
