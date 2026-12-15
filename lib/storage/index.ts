@@ -10,7 +10,9 @@ import { randomUUID } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
-const ROOT = path.resolve(process.env.STORAGE_DIR ?? path.join(process.cwd(), "storage"))
+// The turbopackIgnore hints stop the production build tracing the whole project folder
+// into the server bundle (the path is only known at run time).
+const ROOT = path.resolve(/*turbopackIgnore: true*/ process.env.STORAGE_DIR ?? path.join(/*turbopackIgnore: true*/ process.cwd(), "storage"))
 const KEY_PATTERN = /^(public|private)\/[a-z0-9-]+\/[0-9a-f-]{36}\.[a-z0-9]{2,5}$/
 
 export function isValidKey(key: string): boolean {
@@ -19,19 +21,19 @@ export function isValidKey(key: string): boolean {
 
 function resolveKey(key: string): string {
   if (!isValidKey(key)) throw new Error("Invalid storage key")
-  return path.join(ROOT, key)
+  return path.join(/*turbopackIgnore: true*/ ROOT, key)
 }
 
 export async function putFile(visibility: "public" | "private", folder: string, ext: string, data: Buffer): Promise<string> {
   const key = `${visibility}/${folder}/${randomUUID()}.${ext}`
   const file = resolveKey(key)
-  await mkdir(path.dirname(file), { recursive: true })
-  await writeFile(file, data, { flag: "wx" })
+  await mkdir(/*turbopackIgnore: true*/ path.dirname(file), { recursive: true })
+  await writeFile(/*turbopackIgnore: true*/ file, data, { flag: "wx" })
   return key
 }
 
 export async function getFile(key: string): Promise<Buffer> {
-  return readFile(resolveKey(key))
+  return readFile(/*turbopackIgnore: true*/ resolveKey(key))
 }
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? ""

@@ -1,0 +1,72 @@
+# Local production-like stack: Postgres, Centrifugo, migrations, web and worker.
+#   cp .env.example .env   # set BETTER_AUTH_SECRET and CENTRIFUGO_API_KEY at least
+#   docker compose up --build
+# Then open http://localhost:3000. Not for production hosting: use managed Postgres
+# (RDS Multi-AZ) and the hosting plan in the strategy doc.
+#
+# Redis is not included: nothing uses it yet (rate limits are in Postgres, jobs run on
+# pg-boss inside Postgres). Add it when a cache or Redis-backed limiter is introduced.
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://harnessbid:harnessbid@postgres:5432/harnessbid
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
+  BETTER_AUTH_URL: http://localhost:3000
+  STORAGE_DIR: /data/storage
+  CENTRIFUGO_API_URL: http://centrifugo:8000
+  CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY:?set CENTRIFUGO_API_KEY in .env}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: harnessbid
+      POSTGRES_PASSWORD: harnessbid
+      POSTGRES_DB: harnessbid
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harnessbid"]
+      interval: 5s
+      retries: 20
+
+  centrifugo:
+    image: centrifugo/centrifugo:v6
+    command: centrifugo --config=/centrifugo/config.json
+    environment:
+      CENTRIFUGO_HTTP_API_KEY: ${CENTRIFUGO_API_KEY:?set CENTRIFUGO_API_KEY in .env}
+    volumes: ["./deploy/centrifugo/config.json:/centrifugo/config.json:ro"]
+    ports: ["8000:8000"]
+
+  migrate:
+    build: { context: ., target: worker }
+    command: ["node_modules/.bin/tsx", "scripts/migrate.ts"]
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  worker:
+    build: { context: ., target: worker }
+    environment: *app-env
+    volumes: [storage:/data/storage]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      centrifugo: { condition: service_started }
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        NEXT_PUBLIC_CENTRIFUGO_URL: ws://localhost:8000/connection/websocket
+    environment: *app-env
+    volumes: [storage:/data/storage]
+    ports: ["3000:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  storage:

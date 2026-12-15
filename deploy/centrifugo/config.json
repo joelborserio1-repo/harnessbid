@@ -1,0 +1,18 @@
+{
+  "client": {
+    "allowed_origins": ["http://localhost:3000"],
+    "allow_anonymous_connect_without_token": true
+  },
+  "channel": {
+    "namespaces": [
+      {
+        "name": "lot",
+        "allow_subscribe_for_anonymous": true,
+        "allow_subscribe_for_client": true,
+        "history_size": 50,
+        "history_ttl": "600s",
+        "force_recovery": true
+      }
+    ]
+  }
+}

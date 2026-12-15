@@ -1,0 +1,93 @@
+# Checks every pull request and every push to main. Nothing here deploys.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: harnessbid_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # The integration tests drop and rebuild this throwaway database's public schema.
+      HARNESSBID_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/harnessbid_test
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/harnessbid_test
+      BETTER_AUTH_SECRET: ci-only-not-a-real-secret-0000000000000000
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck (app)
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Typecheck (engine, strict)
+        run: npx tsc --noEmit -p tsconfig.engine.json
+      - name: Tests (unit, property and Postgres integration)
+        run: npx vitest run
+      - name: Build
+        run: npm run build
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Fails on critical issues in packages that ship to production.
+      - name: Production dependencies (critical fails the build)
+        run: npm audit --omit=dev --audit-level=critical
+      # Full report, including dev tools, for information.
+      - name: All dependencies (report only)
+        run: npm audit || true
+
+  docker:
+    name: Container images build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: web
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: worker
+          push: false
+          cache-from: type=gha
