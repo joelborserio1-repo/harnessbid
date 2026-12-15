@@ -60,6 +60,7 @@
     "@vercel/otel": "^2.3.0",
     "autoprefixer": "^10.4.20",
     "better-auth": "^1.7.30",
+    "centrifuge": "^5.8.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "1.1.1",

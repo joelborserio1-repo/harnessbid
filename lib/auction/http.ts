@@ -112,7 +112,8 @@ export async function handleGetLot(request: Request, lotId: string, deps: HttpDe
   try {
     const state = await readLot(deps.pool, lotId)
     const viewer = await deps.authenticate(request).catch(() => null)
-    return json(200, publicView(state, viewer?.userId))
+    // serverNow lets the browser correct its countdown without the SSE stream.
+    return json(200, { ...publicView(state, viewer?.userId), serverNow: Date.now() })
   } catch (error) {
     if (error instanceof LotNotFoundError) return json(404, { error: "lot_not_found" })
     throw error

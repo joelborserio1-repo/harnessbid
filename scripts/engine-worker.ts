@@ -7,7 +7,8 @@
  * Needs DATABASE_URL. Several workers can run at once safely.
  */
 import { getPool } from "../lib/db/pool"
-import { pgNotifyPublisher, relayOutbox } from "../lib/auction/relay"
+import { relayOutbox } from "../lib/auction/relay"
+import { realtimePublisher } from "../lib/realtime/publisher"
 import { runScheduler } from "../lib/auction/scheduler"
 import { enqueueLotEvents, processLotEvents, sendClosingSoonAlerts } from "../lib/notify/lot-notifier"
 import { enqueuePendingEmails, logTransport, sendPendingEmails } from "../lib/notify/send"
@@ -27,7 +28,7 @@ type Step = { name: string; every: number; run: () => Promise<unknown> }
 async function main() {
   const sentry = initWorkerSentry()
   const pool = getPool()
-  const publisher = pgNotifyPublisher(pool)
+  const { publisher, kind: realtime } = realtimePublisher(pool)
   const watchdog = new Watchdog(pool)
   const transport = logTransport
 
@@ -85,7 +86,7 @@ async function main() {
   }
   process.on("SIGINT", stop)
   process.on("SIGTERM", stop)
-  log.info("worker started", { tickMs: TICK_MS, node: watchdog.nodeId, sentry, jobQueue: boss ? "pg-boss" : "inline" })
+  log.info("worker started", { tickMs: TICK_MS, node: watchdog.nodeId, sentry, jobQueue: boss ? "pg-boss" : "inline", realtime })
 
   for (let tick = 0; running; tick++) {
     for (const step of steps) {

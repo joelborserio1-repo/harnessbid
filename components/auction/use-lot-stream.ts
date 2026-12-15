@@ -22,19 +22,74 @@ export interface LotLive {
 export type Connection = "connecting" | "live" | "polling"
 
 const POLL_AFTER_MS = 6_000
+/** Set to use Centrifugo (WebSocket) instead of the app's own SSE stream. */
+const CENTRIFUGO_URL = process.env.NEXT_PUBLIC_CENTRIFUGO_URL
 const POLL_EVERY_MS = 5_000
 
 function pick(x: Partial<LotLive> & { seq: number }): Partial<LotLive> & { seq: number } {
-  const { lotId, status, outcome, seq, closesAt, priceCents, minimumNextBidCents, reserveMet, bidCount } = x
+  const { lotId, status, outcome, seq, closesAt, priceCents, minimumNextBidCents, reserveMet, bidCount, pausedByPlatform } = x
   return Object.fromEntries(
-    Object.entries({ lotId, status, outcome, seq, closesAt, priceCents, minimumNextBidCents, reserveMet, bidCount }).filter(([, v]) => v !== undefined),
+    Object.entries({ lotId, status, outcome, seq, closesAt, priceCents, minimumNextBidCents, reserveMet, bidCount, pausedByPlatform }).filter(
+      ([, v]) => v !== undefined,
+    ),
   ) as Partial<LotLive> & { seq: number }
 }
 
+interface FeedHandlers {
+  /** A lot update arrived (may be a repeat; `apply` drops anything not newer). */
+  onLot: (lot: LotLive & { serverNow?: number }) => void
+  /** Connected (or reconnected); missed updates may need fetching. */
+  onLive: (resync: boolean) => void
+  onTrouble: () => void
+}
+
+/** The app's own Server-Sent Events stream (default). Returns a close function. */
+function openSseFeed(lotId: string, h: FeedHandlers): (() => void) | null {
+  if (typeof EventSource === "undefined") return null
+  const source = new EventSource(`${BASE}/api/lots/${lotId}/stream`)
+  source.addEventListener("lot", (e) => {
+    // The stream sends the full current state on every (re)connect, so no resync is needed.
+    h.onLot(JSON.parse((e as MessageEvent).data))
+    h.onLive(false)
+  })
+  source.onerror = () => h.onTrouble()
+  return () => source.close()
+}
+
+/** Centrifugo WebSocket channel `lot:<id>`, loaded only when configured. */
+function openCentrifugoFeed(url: string, lotId: string, h: FeedHandlers): () => void {
+  let closed = false
+  let close = () => {
+    closed = true
+  }
+  import("centrifuge")
+    .then(({ Centrifuge }) => {
+      if (closed) return
+      const client = new Centrifuge(url)
+      const sub = client.newSubscription(`lot:${lotId}`)
+      sub.on("publication", (ctx) => h.onLot(ctx.data as LotLive))
+      // After any (re)subscribe, fetch the current state in case updates were missed
+      // beyond what the channel history could recover.
+      sub.on("subscribed", (ctx) => h.onLive(!ctx.recovered))
+      sub.on("error", () => h.onTrouble())
+      client.on("disconnected", () => h.onTrouble())
+      client.on("connecting", () => h.onTrouble())
+      sub.subscribe()
+      client.connect()
+      close = () => {
+        sub.unsubscribe()
+        client.disconnect()
+      }
+    })
+    .catch(() => h.onTrouble())
+  return () => close()
+}
+
 /**
- * Keeps a lot's public state current: Server-Sent Events first, polling if the stream
- * can't connect (some proxies block it). Updates are applied only when their `seq` is
- * newer, so repeats and out-of-order deliveries are harmless.
+ * Keeps a lot's public state current: a live feed first (the app's SSE stream, or
+ * Centrifugo when NEXT_PUBLIC_CENTRIFUGO_URL is set), polling if it can't connect (some
+ * proxies block it). Updates are applied only when their `seq` is newer, so repeats and
+ * out-of-order deliveries are harmless.
  */
 export function useLotStream(initial: LotLive, onNewer?: () => void) {
   const [lot, setLot] = useState(initial)
@@ -70,7 +125,9 @@ export function useLotStream(initial: LotLive, onNewer?: () => void) {
     const poll = async () => {
       const res = await fetch(`${BASE}/api/lots/${initial.lotId}`, { cache: "no-store" }).catch(() => null)
       if (!res?.ok || disposed) return
-      apply(await res.json())
+      const data = (await res.json()) as LotLive & { serverNow?: number }
+      if (data.serverNow) setClockOffset(data.serverNow - Date.now())
+      apply(data)
     }
     const startPolling = () => {
       if (pollTimer || disposed) return
@@ -83,25 +140,27 @@ export function useLotStream(initial: LotLive, onNewer?: () => void) {
       pollTimer = null
     }
 
-    const source = typeof EventSource !== "undefined" ? new EventSource(`${BASE}/api/lots/${initial.lotId}/stream`) : null
-    if (!source) startPolling()
-    else {
-      fallbackTimer = setTimeout(startPolling, POLL_AFTER_MS)
-      source.addEventListener("lot", (e) => {
-        const data = JSON.parse((e as MessageEvent).data) as LotLive & { serverNow?: number }
+    const handlers: FeedHandlers = {
+      onLot: (data) => {
         if (data.serverNow) setClockOffset(data.serverNow - Date.now())
         apply(data)
+      },
+      onLive: (resync) => {
         if (fallbackTimer) clearTimeout(fallbackTimer)
         fallbackTimer = null
         stopPolling()
         setConnection("live")
-      })
-      source.onerror = () => {
+        if (resync) void poll()
+      },
+      onTrouble: () => {
         if (disposed) return
         setConnection(pollTimer ? "polling" : "connecting")
         fallbackTimer ??= setTimeout(startPolling, POLL_AFTER_MS)
-      }
+      },
     }
+    const closeFeed = CENTRIFUGO_URL ? openCentrifugoFeed(CENTRIFUGO_URL, initial.lotId, handlers) : openSseFeed(initial.lotId, handlers)
+    if (!closeFeed) startPolling()
+    else fallbackTimer = setTimeout(startPolling, POLL_AFTER_MS)
 
     // Phones suspend background tabs; catch up as soon as the page is visible again.
     const onVisible = () => {
@@ -111,7 +170,7 @@ export function useLotStream(initial: LotLive, onNewer?: () => void) {
 
     return () => {
       disposed = true
-      source?.close()
+      closeFeed?.()
       stopPolling()
       if (fallbackTimer) clearTimeout(fallbackTimer)
       document.removeEventListener("visibilitychange", onVisible)
