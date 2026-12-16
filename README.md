@@ -44,6 +44,7 @@ npm run dev:live-sale             # opens in 30 s; first lot closes in 20 min
 | Sale builder, catalogue | `lib/sales.ts`, `app/admin/sales`, `app/sale-events/[slug]` |
 | Watchlist, notifications | `lib/watchlist.ts`, `lib/notify`, `app/watchlist`, `app/account/notifications` |
 | Fees, settlement (buyers pay vendors directly) | `lib/fees.ts`, `lib/settlements.ts`, `app/account/{purchases,sales,payment-details}`, `app/admin/settlements`, `app/pricing` |
+| Buy now and offers (private treaty) | `lib/private-treaty.ts`, `app/horses/buy-now`, `app/account/offers`, `app/dashboard/listings/[id]` |
 | Live control room, two-person voids, admin audit log | `lib/control-room.ts`, `app/admin/sales/[id]/live`, `app/admin/approvals`, `app/admin/audit` |
 | Sale-day watchdog, health checks, log audit | `lib/ops`, `app/api/health`, `app/admin/status` |
 | Background jobs (alerts, email) on pg-boss | `lib/jobs` |
@@ -116,6 +117,22 @@ Following the "Security, reliability and trust" section of the strategy doc:
 - **Admin audit log** at `/admin/audit`: every admin command, request and decision with its
   reason, filterable by action or target.
 
+## Buy now and offers (private treaty)
+
+Between sales, a vendor can list a published horse that isn't in an unfinished sale (a horse that
+passed in or was withdrawn qualifies) from its listing page: a buy-now price, open offers with an
+optional minimum, or both. Listings show at `/horses/buy-now`.
+
+- A buyer (two-factor on, no non-payment suspension) makes an offer, open for 24, 48 or 72 hours.
+  The vendor accepts, declines or counters; the buyer can accept, decline or counter back. Each
+  side can withdraw its own open offer. One open offer per buyer per horse.
+- Buy now, or accepting an offer, marks the listing and the horse sold and closes every other
+  open offer, in one transaction under the listing's row lock (two buyers can't both win).
+- The worker expires lapsed offers. Every step is in the audit log; both sides are notified.
+- Payment isn't connected (no provider yet): the agreed sale is recorded, the vendor sees the
+  buyer's contact details, and they arrange payment and the HarnessWeb transfer directly.
+  `TODO(settlement)` in `lib/private-treaty.ts` marks where settlement plugs in.
+
 ## Containers
 
 ```bash
@@ -132,7 +149,8 @@ written, so the images and compose file are checked by CI rather than run locall
 
 Real email sending (the worker prints emails), SMS and push alerts, card billing for
 HarnessBid's own fees (success fees are recorded and marked paid by staff), entry fees at
-sale entry, KYC, a dispute workflow, and step-up authentication for admin commands.
+sale entry, KYC, a dispute workflow, step-up authentication for admin commands, and payment or
+settlement for private-treaty (buy now and offer) sales.
 
 ## How payment works (facilitator model)
 

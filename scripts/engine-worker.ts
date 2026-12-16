@@ -16,6 +16,7 @@ import { startBoss, type PgBoss } from "../lib/jobs/boss"
 import { emailEnqueuer, lotEventEnqueuer, startJobWorkers } from "../lib/jobs/handlers"
 import { syncSaleStatuses } from "../lib/sales"
 import { runSettlementStep } from "../lib/settlements"
+import { expireOffers } from "../lib/private-treaty"
 import { Watchdog } from "../lib/ops/watchdog"
 import { auditLots } from "../lib/ops/audit"
 import { log } from "../lib/ops/log"
@@ -71,6 +72,8 @@ async function main() {
     // Opens a settlement for each sold lot, sends overdue notices, applies held bank-detail changes.
     { name: "settlements", every: 4, run: () => runSettlementStep(pool) },
     { name: "sale-status", every: 4, run: () => syncSaleStatuses(pool) },
+    // Lapses private-treaty offers nobody answered in time and tells both sides.
+    { name: "offer-expiry", every: 20, run: () => expireOffers(pool) },
     {
       name: "email",
       every: 4,

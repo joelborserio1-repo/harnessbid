@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { AlertTriangle, Bell, Gavel, Heart, Landmark, ShieldCheck, ShoppingBag, Store } from "lucide-react"
+import { AlertTriangle, Bell, Gavel, Heart, Landmark, ShieldCheck, ShoppingBag, Store, Tag } from "lucide-react"
 import { SignOutButton } from "@/components/auth/sign-out-button"
 import { PageFrame, PageHero } from "@/components/static-pages"
 import { Badge } from "@/components/ui/badge"
@@ -131,6 +131,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           <CardContent className="grid gap-2 p-5">
             <Button asChild variant="ghost" className="justify-start"><Link href="/watchlist"><Heart className="mr-2 h-4 w-4" /> Watchlist</Link></Button>
             <Button asChild variant="ghost" className="justify-start"><Link href="/account/purchases"><ShoppingBag className="mr-2 h-4 w-4" /> Purchases</Link></Button>
+            <Button asChild variant="ghost" className="justify-start"><Link href="/account/offers"><Tag className="mr-2 h-4 w-4" /> Offers</Link></Button>
             <Button asChild variant="ghost" className="justify-start"><Link href="/account/notifications"><Bell className="mr-2 h-4 w-4" /> Notifications</Link></Button>
             {user.role === "admin" && (
               <Button asChild variant="ghost" className="justify-start"><Link href="/admin"><ShieldCheck className="mr-2 h-4 w-4" /> Admin</Link></Button>

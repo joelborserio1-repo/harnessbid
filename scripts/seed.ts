@@ -7,6 +7,7 @@
  *   bidder@example.test   approved bidder in the live sale, two-factor on
  *   newbidder@example.test  registration waiting for approval, two-factor on
  *   admin2@example.test   second admin, two-factor on (approves voids and retractions)
+ * The vendor also has one horse on Buy now (private sale): buy now A$18,000 or offers from A$12,000.
  * Get a current two-factor code with:  npm run dev:totp -- <email>
  */
 import { readFileSync } from "node:fs"
@@ -16,6 +17,7 @@ import { authOptions } from "../lib/auth/options"
 import { getPool } from "../lib/db/pool"
 import { addDocument, addPhoto, createHorse, moderateListing, submitForReview, updateHorse } from "../lib/listings"
 import { approveRegistration, requestRegistration } from "../lib/registrations"
+import { saveListing } from "../lib/private-treaty"
 import { addLot, createSale, publishSale } from "../lib/sales"
 import { createSellerAccount } from "../lib/sellers"
 
@@ -79,9 +81,26 @@ async function main() {
     return true
   }
 
+  // A horse on Buy now (private treaty). Added on its own, like the second admin.
+  async function ensurePrivateDemo() {
+    if ((await pool.query(`select 1 from private_listings limit 1`)).rowCount) return false
+    const ids = async (email: string) => (await pool.query<{ id: string }>(`select id from "user" where email = $1`, [email])).rows[0]?.id
+    const [adminId, vendorId] = [await ids("admin@example.test"), await ids("vendor@example.test")]
+    if (!adminId || !vendorId) return false
+    const h = { name: "Coolabah Comet", sex: "gelding", foaledYear: 2020, colour: "Bay", sire: "Bettor's Delight", dam: "Comet Lady", damSire: "Christian Cullen", bestMile: "1:53.2", raceRecord: "31: 6-5-4, $71,240", locationText: "Bathurst, NSW", categorySlug: "racehorses" }
+    const id = await createHorse(pool, vendorId, h)
+    for (let p = 0; p < 3; p++) await addPhoto(pool, vendorId, id, await photoFrom(p % 2 ? "public/thekingman.jpg" : "public/hero-racing.png", p, [30, 40, 20]))
+    await updateHorse(pool, vendorId, id, { ...h, description: `${h.name} is a bay gelding by ${h.sire} from ${h.dam}. Racing fit and ready to go to a new stable; offered privately between sales. (Demo listing.)` })
+    await submitForReview(pool, vendorId, id)
+    await moderateListing(pool, { horseId: id, adminId, decision: "approve" })
+    await saveListing(pool, { id: vendorId, name: "Riley Vendor", twoFactorEnabled: true }, id, { buyNowCents: 18_000_00, acceptsOffers: true, minOfferCents: 12_000_00 })
+    return true
+  }
+
   const existing = await pool.query(`select 1 from "user" where email = 'admin@example.test'`)
   if (existing.rowCount) {
     if (await ensureSecondAdmin()) console.log("Added the second admin, admin2@example.test (approves voids and retractions).")
+    if (await ensurePrivateDemo()) console.log("Added a Buy now demo horse, Coolabah Comet (/horses/buy-now).")
     console.log("Already seeded (admin@example.test exists). To start again: dropdb, createdb, npm run db:migrate, npm run db:seed")
     return pool.end()
   }
@@ -143,6 +162,8 @@ async function main() {
   const reg = await requestRegistration(pool, { saleId: live, userId: bidder, requestedLimitCents: 100_000_00, connectedVendorIds: [], acceptConditions: true })
   await approveRegistration(pool, { registrationId: reg.id, adminId: admin, limitCents: 100_000_00 })
   await requestRegistration(pool, { saleId: live, userId: newbidder, requestedLimitCents: 40_000_00, connectedVendorIds: [], connectionNotes: "I trained for Riverbank in 2019", acceptConditions: true })
+
+  await ensurePrivateDemo()
 
   console.log(`\nSeeded. Sign in at /login with any of: admin@ admin2@ vendor@ bidder@ newbidder@example.test`)
   console.log(`Password and two-factor instructions are at the top of scripts/seed.ts. The live sale opens in 1 minute.`)
