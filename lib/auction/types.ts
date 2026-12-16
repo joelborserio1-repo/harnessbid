@@ -75,6 +75,25 @@ export type Command =
   | { type: "close" }
   /** Before opening only (SAL-4); after opening needs the two-person void flow. */
   | { type: "withdraw"; actorId: string; reason: string }
+  /** Staff move the close later by `byMs` (open or paused lots). */
+  | { type: "extend"; actorId: string; reason: string; byMs: number }
+  /**
+   * Two-person bid retraction. `bids` is every accepted bid still standing on the lot, in
+   * order; the lot is recomputed from them without `voidSeq`.
+   */
+  | { type: "void_bid"; actorId: string; approverId: string; reason: string; voidSeq: number; bids: readonly StandingBid[] }
+  /** Two-person void of the whole lot after opening, including a closed result. */
+  | { type: "void_lot"; actorId: string; approverId: string; reason: string }
+
+/** An accepted bid that hasn't been voided. */
+export interface StandingBid {
+  seq: number
+  bidderId: string
+  maxCents: Cents
+}
+
+/** The most an admin can move a close in one step. */
+export const MAX_EXTEND_MS = 24 * 3_600_000
 
 export type RejectReason =
   | "lot_not_open"
@@ -87,6 +106,8 @@ export type RejectReason =
   | "must_raise_maximum"
   | "too_early"
   | "invalid_pause"
+  | "invalid_extension"
+  | "invalid_void"
 
 interface EventBase {
   seq: number
@@ -107,7 +128,23 @@ export type LotEvent =
       runnerUpMaxCents: Cents | null
     })
   | (EventBase & { type: "bid_rejected"; bidderId: string; maxCents: Cents; reason: RejectReason })
-  | (EventBase & { type: "lot_extended"; closesAt: EpochMs })
+  /** `actorId`/`reason` are present only when staff extended the close (not a soft close). */
+  | (EventBase & { type: "lot_extended"; closesAt: EpochMs; actorId?: string; reason?: string })
+  /** A retracted bid and the lot's recomputed position without it. */
+  | (EventBase & {
+      type: "bid_voided"
+      actorId: string
+      approverId: string
+      reason: string
+      voidedSeq: number
+      bidderId: string
+      priceCents: Cents | null
+      leaderId: string | null
+      leaderMaxCents: Cents | null
+      leaderSeq: number | null
+      runnerUpMaxCents: Cents | null
+    })
+  | (EventBase & { type: "lot_voided"; actorId: string; approverId: string; reason: string })
   | (EventBase & { type: "lot_withdrawn"; actorId: string; reason: string })
   /** `pausedFrom` is present only on backdated (outage) pauses. */
   | (EventBase & { type: "lot_paused"; actorId: string; reason: string; pausedFrom?: EpochMs })

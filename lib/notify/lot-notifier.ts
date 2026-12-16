@@ -93,6 +93,23 @@ async function handle(db: Db, e: EventRow): Promise<number> {
       for (const u of people) await send(u, "lot_withdrawn", `${lotLabel} has been withdrawn`, `This lot was withdrawn from ${e.sale_name}.`)
       break
     }
+    case "bid_voided": {
+      // Tell the bidder whose bid HarnessBid retracted, and whoever leads now if that changed.
+      const voidedBidder = String(e.payload.bidderId)
+      await send(voidedBidder, "bid_voided", `Your bid on ${lotLabel} was retracted`, `HarnessBid retracted one of your bids in ${e.sale_name}. Reason: ${String(e.payload.reason)}. You can bid again while the lot is open.`)
+      const leader = (e.payload.leaderId as string | null) ?? null
+      if (leader && leader !== voidedBidder) {
+        await send(leader, "lead_after_void", `You now lead ${lotLabel}`, `A bid was retracted, so you lead at ${money(Number(e.payload.priceCents))} in ${e.sale_name}.`)
+      }
+      break
+    }
+    case "lot_voided": {
+      const people = new Set([e.vendor_id, ...(await watchers(db, e.lot_id)), ...(await bidders(db, e.lot_id))])
+      for (const u of people) {
+        await send(u, "lot_voided", `${lotLabel} has been voided`, `HarnessBid voided this lot in ${e.sale_name}, so there is no sale. Reason: ${String(e.payload.reason)}.`)
+      }
+      break
+    }
     case "lot_closed": {
       const outcome = e.payload.outcome as "sold" | "passed_in"
       const price = (e.payload.priceCents as number | null) ?? null
@@ -140,7 +157,7 @@ const EVENT_COLUMNS = `ev.global_id, ev.lot_id, ev.seq, ev.type, ev.payload,
          join horses h on h.id = l.horse_id
          join seller_accounts s on s.id = h.seller_account_id
          join sale_events se on se.id = l.sale_event_id`
-const NOTIFY_TYPES = `('bid_accepted', 'lot_opened', 'lot_closed', 'lot_withdrawn')`
+const NOTIFY_TYPES = `('bid_accepted', 'lot_opened', 'lot_closed', 'lot_withdrawn', 'bid_voided', 'lot_voided')`
 
 /**
  * Takes the next settled events after the cursor, hands them to `consume` and advances the

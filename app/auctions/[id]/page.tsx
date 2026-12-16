@@ -6,6 +6,7 @@ import { Gavel } from "lucide-react"
 import { getHorseAuction } from "@/lib/data/catalogue"
 import { currentUser } from "@/lib/auth/server"
 import { getPool } from "@/lib/db/pool"
+import { currentAnnouncement } from "@/lib/control-room"
 import { bidHistory, lotViewer } from "@/lib/lot-viewer"
 
 export const dynamic = "force-dynamic"
@@ -45,9 +46,10 @@ export default async function AuctionDetailPage({
   }
 
   const user = await currentUser()
-  const [viewer, history] = await Promise.all([
+  const [viewer, history, announcement] = await Promise.all([
     lotViewer(getPool(), auction.data.id, user),
     bidHistory(getPool(), auction.data.id, user?.id ?? null),
+    currentAnnouncement(getPool(), auction.data.id),
   ])
 
   return (
@@ -59,6 +61,7 @@ export default async function AuctionDetailPage({
           viewer={viewer}
           history={history}
           softCloseMs={auction.data.live?.softCloseMs ?? 120_000}
+          announcement={announcement}
         />
       </main>
       <Footer />

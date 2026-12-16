@@ -30,6 +30,11 @@ export default async function SaleAdmin({ params }: { params: Promise<{ id: stri
         <h1 className="w-full font-sora text-2xl font-semibold">{sale.name}</h1>
         <Badge variant="outline">{sale.status}</Badge>
         {!draft && <Link href={`/sale-events/${sale.slug}`} className="text-sm text-primary underline">View public catalogue</Link>}
+        {!draft && (
+          <Link href={`/admin/sales/${sale.id}/live`} className="rounded-md bg-accent px-3 py-1.5 text-sm font-semibold text-accent-foreground hover:bg-accent/90">
+            Open live control room
+          </Link>
+        )}
       </div>
 
       <Card>

@@ -39,9 +39,12 @@ export async function openSettlements(pool: Pool, opts: { batch?: number; settle
       vendor_id: string
       lot_number: number
       horse_name: string
+      lot_status: string
     }>(
-      `select ev.global_id, ev.lot_id, ev.payload, l.sale_event_id, s.owner_user_id as vendor_id, l.lot_number, h.name as horse_name
+      `select ev.global_id, ev.lot_id, ev.payload, l.sale_event_id, s.owner_user_id as vendor_id, l.lot_number, h.name as horse_name,
+              e.state->>'status' as lot_status
          from lot_events ev
+         join engine_lots e on e.lot_id = ev.lot_id
          join lots l on l.id = ev.lot_id
          join horses h on h.id = l.horse_id
          join seller_accounts s on s.id = h.seller_account_id
@@ -54,6 +57,8 @@ export async function openSettlements(pool: Pool, opts: { batch?: number; settle
     for (const e of rows) {
       const p = e.payload
       if (p.outcome !== "sold" || !p.leaderId || !p.priceCents) continue
+      // Voided by two admins straight after closing: no sale, so nothing to settle.
+      if (e.lot_status === "withdrawn") continue
       const closedAt = new Date(p.at)
       const dueAt = paymentDueAt(closedAt)
       const fee = successFeeCents(p.priceCents)

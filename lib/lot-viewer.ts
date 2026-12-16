@@ -52,6 +52,8 @@ export async function lotViewer(pool: Pool, lotId: string, user: { id: string; t
             exists (select 1 from watchlist w where w.lot_id = l.id and w.user_id = $2) as watching,
             (select (payload->>'maxCents') from lot_events ev
               where ev.lot_id = l.id and ev.type = 'bid_accepted' and ev.payload->>'bidderId' = $2::text
+                and not exists (select 1 from lot_events v where v.lot_id = ev.lot_id and v.type = 'bid_voided'
+                                 and (v.payload->>'voidedSeq')::bigint = ev.seq)
               order by ev.seq desc limit 1) as your_max,
             e.state->>'leaderId' as leader_id
        from lots l
@@ -85,7 +87,11 @@ export async function bidHistory(pool: Pool, lotId: string, viewerId: string | n
        from lot_events ev
        join lots l on l.id = ev.lot_id
        left join sale_registrations r on r.sale_event_id = l.sale_event_id and r.user_id::text = ev.payload->>'leaderId'
-      where ev.lot_id = $1 and ev.type = 'bid_accepted'
+      where ev.lot_id = $1 and ev.type in ('bid_accepted', 'bid_voided')
+        and ev.payload->>'priceCents' is not null
+        -- Retracted bids drop out; the retraction itself shows the corrected price.
+        and not exists (select 1 from lot_events v where v.lot_id = ev.lot_id and v.type = 'bid_voided'
+                         and (v.payload->>'voidedSeq')::bigint = ev.seq)
       order by ev.seq desc
       limit $2`,
     [lotId, limit * 2],

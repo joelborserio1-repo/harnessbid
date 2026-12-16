@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
+import { pendingApprovalCount } from "@/lib/control-room"
 import { getPool } from "@/lib/db/pool"
 
 export const metadata = { title: "Admin | HarnessBid" }
@@ -13,11 +14,13 @@ export default async function AdminHome() {
             (select count(*) from sale_events where status = 'draft')::int as draft_sales`,
   )
   const c = rows[0]
+  const approvals = await pendingApprovalCount(getPool())
   const tiles: Array<[string, number, string]> = [
     ["Bidders waiting for approval", c.pending_regs, "/admin/registrations"],
     ["Listings waiting for review", c.pending_listings, "/admin/listings"],
     ["Lots open now", c.live_lots, "/admin/sales"],
     ["Draft sales", c.draft_sales, "/admin/sales"],
+    ["Voids waiting for a second admin", approvals, "/admin/approvals"],
   ]
   return (
     <div>

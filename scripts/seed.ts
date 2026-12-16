@@ -6,6 +6,7 @@
  *   vendor@example.test   seller "Riverbank Standardbreds", two-factor on
  *   bidder@example.test   approved bidder in the live sale, two-factor on
  *   newbidder@example.test  registration waiting for approval, two-factor on
+ *   admin2@example.test   second admin, two-factor on (approves voids and retractions)
  * Get a current two-factor code with:  npm run dev:totp -- <email>
  */
 import { readFileSync } from "node:fs"
@@ -49,11 +50,6 @@ const FAKE_VET_PDF = Buffer.from(
 async function main() {
   if (process.env.NODE_ENV === "production") throw new Error("Seeding is disabled in production")
   const pool = getPool()
-  const existing = await pool.query(`select 1 from "user" where email = 'admin@example.test'`)
-  if (existing.rowCount) {
-    console.log("Already seeded (admin@example.test exists). To start again: dropdb, createdb, npm run db:migrate, npm run db:seed")
-    return pool.end()
-  }
   const auth = betterAuth(authOptions(pool))
 
   async function account(email: string, name: string) {
@@ -73,9 +69,27 @@ async function main() {
     return rows[0].id
   }
 
+  // Voids and retractions need a second admin to approve them. Added on its own so a
+  // database seeded before the control room existed gets one too.
+  async function ensureSecondAdmin() {
+    const found = await pool.query(`select 1 from "user" where email = 'admin2@example.test'`)
+    if (found.rowCount) return false
+    const id = await account("admin2@example.test", "Sam Second-Admin")
+    await pool.query(`update "user" set role = 'admin' where id = $1`, [id])
+    return true
+  }
+
+  const existing = await pool.query(`select 1 from "user" where email = 'admin@example.test'`)
+  if (existing.rowCount) {
+    if (await ensureSecondAdmin()) console.log("Added the second admin, admin2@example.test (approves voids and retractions).")
+    console.log("Already seeded (admin@example.test exists). To start again: dropdb, createdb, npm run db:migrate, npm run db:seed")
+    return pool.end()
+  }
+
   console.log("creating accounts…")
   const admin = await account("admin@example.test", "Alex Admin")
   await pool.query(`update "user" set role = 'admin' where id = $1`, [admin])
+  await ensureSecondAdmin()
   const vendor = await account("vendor@example.test", "Riley Vendor")
   const bidder = await account("bidder@example.test", "Bailey Bidder")
   const newbidder = await account("newbidder@example.test", "Noah Newbidder")
@@ -130,7 +144,7 @@ async function main() {
   await approveRegistration(pool, { registrationId: reg.id, adminId: admin, limitCents: 100_000_00 })
   await requestRegistration(pool, { saleId: live, userId: newbidder, requestedLimitCents: 40_000_00, connectedVendorIds: [], connectionNotes: "I trained for Riverbank in 2019", acceptConditions: true })
 
-  console.log(`\nSeeded. Sign in at /login with any of: admin@ vendor@ bidder@ newbidder@example.test`)
+  console.log(`\nSeeded. Sign in at /login with any of: admin@ admin2@ vendor@ bidder@ newbidder@example.test`)
   console.log(`Password and two-factor instructions are at the top of scripts/seed.ts. The live sale opens in 1 minute.`)
   await pool.end()
 }

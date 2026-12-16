@@ -83,7 +83,7 @@ function StatusBlock({ lot, opensAt, now, softCloseMs }: Pick<LiveLotProps, "lot
       <p role="status" className="rounded-md bg-secondary p-3 text-sm font-medium">
         {lot.pausedByPlatform
           ? "Bidding is paused while we check a technical problem. No bids are lost, and the close will be extended by the length of the pause."
-          : "Bidding is paused by the auctioneer. The close time will be extended when it resumes."}
+          : "Bidding is paused by HarnessBid staff. The close time will be extended by the length of the pause when it resumes."}
       </p>
     )
   }

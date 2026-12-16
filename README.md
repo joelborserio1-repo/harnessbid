@@ -21,7 +21,9 @@ npm run dev                       # http://localhost:3000
 npm run worker                    # in a second terminal: opens/closes lots, live updates, alerts
 ```
 
-Demo accounts and the shared password are listed at the top of `scripts/seed.ts`. They all use
+Demo accounts and the shared password are listed at the top of `scripts/seed.ts`
+(`admin2@example.test` is the second admin who approves voids; re-running `npm run db:seed` on an
+already-seeded database adds just that account). They all use
 two-factor; get a current code with `npm run dev:totp -- <email>` (local database only).
 
 The seeded live sale finishes about half an hour after seeding. For a fresh one:
@@ -42,6 +44,7 @@ npm run dev:live-sale             # opens in 30 s; first lot closes in 20 min
 | Sale builder, catalogue | `lib/sales.ts`, `app/admin/sales`, `app/sale-events/[slug]` |
 | Watchlist, notifications | `lib/watchlist.ts`, `lib/notify`, `app/watchlist`, `app/account/notifications` |
 | Fees, settlement (buyers pay vendors directly) | `lib/fees.ts`, `lib/settlements.ts`, `app/account/{purchases,sales,payment-details}`, `app/admin/settlements`, `app/pricing` |
+| Live control room, two-person voids, admin audit log | `lib/control-room.ts`, `app/admin/sales/[id]/live`, `app/admin/approvals`, `app/admin/audit` |
 | Sale-day watchdog, health checks, log audit | `lib/ops`, `app/api/health`, `app/admin/status` |
 | Background jobs (alerts, email) on pg-boss | `lib/jobs` |
 | Error tracking and tracing (Sentry, OpenTelemetry) | `instrumentation.ts`, `instrumentation-client.ts`, `lib/ops/sentry-*.ts` |
@@ -94,6 +97,25 @@ Following the "Security, reliability and trust" section of the strategy doc:
   when `CENTRIFUGO_API_URL`/`CENTRIFUGO_API_KEY` (worker) and `NEXT_PUBLIC_CENTRIFUGO_URL`
   (browser) are set.
 
+## Live control room
+
+`/admin/sales/<sale id>/live` (linked from each published sale). It refreshes every 3 seconds.
+
+- **Per lot**: pause, resume, extend the close (1 minute to 24 hours). Each needs a typed reason.
+- **Whole sale**: pause every open lot, resume staff-paused lots (watchdog pauses are left to the
+  watchdog), and message all bidders: a banner on every unfinished lot screen, delivered live
+  through the outbox, plus an in-app notification to approved bidders.
+- **Two-person commands**: retract an accepted bid, or void a lot after it opens (a closed result
+  too, unless the vendor has confirmed payment). One admin requests with a reason; a different
+  admin approves on the control room or `/admin/approvals`, and only then does the engine run it.
+  The engine, the app and a database check all refuse self-approval; requests lapse after 2 hours.
+  A retraction recomputes the lot from its remaining bids (the price can go down); a void
+  withdraws the lot and cancels any open settlement. Both are events in the lot's hash-chained
+  log (`bid_voided`, `lot_voided`, staff `lot_extended` with who and why), so the log audit
+  re-checks them.
+- **Admin audit log** at `/admin/audit`: every admin command, request and decision with its
+  reason, filterable by action or target.
+
 ## Containers
 
 ```bash
@@ -110,7 +132,7 @@ written, so the images and compose file are checked by CI rather than run locall
 
 Real email sending (the worker prints emails), SMS and push alerts, card billing for
 HarnessBid's own fees (success fees are recorded and marked paid by staff), entry fees at
-sale entry, KYC, two-person approval for voids, and admin controls during a live sale.
+sale entry, KYC, a dispute workflow, and step-up authentication for admin commands.
 
 ## How payment works (facilitator model)
 

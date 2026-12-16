@@ -32,7 +32,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { HorseAuctionDetail, MarketplaceDetail } from "@/lib/data/catalogue"
 import type { BidHistoryEntry, LotViewer } from "@/lib/lot-viewer"
 import { BidHistoryCard, LiveLotCard, MobileBidBar } from "@/components/auction/live-lot"
-import { type LotLive, useLotStream, useNow } from "@/components/auction/use-lot-stream"
+import { type LotLive, type SaleAnnouncement, useLotStream, useNow } from "@/components/auction/use-lot-stream"
 
 function formatCurrency(amount: number) {
   return new Intl.NumberFormat('en-AU', {
@@ -479,11 +479,13 @@ export function AuctionListingDetail({
   viewer,
   history,
   softCloseMs,
+  announcement: initialAnnouncement = null,
 }: {
   listing: HorseAuctionDetail
   viewer: LotViewer
   history: BidHistoryEntry[]
   softCloseMs: number
+  announcement?: SaleAnnouncement | null
 }) {
   const listing = toAuctionListingView(listingData)
   const live = listingData.live
@@ -530,7 +532,8 @@ export function AuctionListingDetail({
     if (pendingRefresh.current) clearTimeout(pendingRefresh.current)
   }, [])
 
-  const { lot, apply, connection, clockOffset } = useLotStream(initial, refresh)
+  const { lot, apply, connection, clockOffset, announcement } = useLotStream(initial, refresh, initialAnnouncement)
+  const showAnnouncement = announcement && lot.status !== "closed" && lot.status !== "withdrawn"
   const now = useNow(clockOffset)
   const lotProps = {
     title: listing.title,
@@ -564,6 +567,15 @@ export function AuctionListingDetail({
           </nav>
         </div>
       </div>
+
+      {showAnnouncement && (
+        <div role="status" aria-live="polite" className="border-b border-amber-300 bg-amber-50">
+          <div className="mx-auto max-w-7xl px-4 py-3 text-sm text-amber-950 sm:px-6 lg:px-8">
+            <span className="font-semibold">Message from HarnessBid: </span>
+            {announcement.body}
+          </div>
+        </div>
+      )}
 
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
         <div className="grid lg:grid-cols-3 gap-8">

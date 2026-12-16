@@ -12,7 +12,7 @@
  * Server-side only: needs a direct Postgres connection (never the browser).
  */
 import type { Pool, PoolClient } from "pg"
-import { createLot, decide, evolve, publicView } from "./engine"
+import { createLot, decide, evolve, publicView, standingBids } from "./engine"
 import { chainHash } from "./hash"
 import type { BidderContext, Command, Decision, EpochMs, LotConfig, LotEvent, LotState, RejectReason } from "./types"
 
@@ -83,13 +83,32 @@ export async function placeBid(
   })
 }
 
-/** Open, close, pause or resume a lot (scheduler or audited admin action). */
+/** Open, close, pause, resume, extend, withdraw or void a lot (scheduler or audited admin action). */
 export async function runLotCommand(
   pool: Pool,
   lotId: string,
-  command: Exclude<Command, { type: "place_bid" }>,
+  command: Exclude<Command, { type: "place_bid" } | { type: "void_bid" }>,
 ): Promise<CommandResult> {
   return withLotLock(pool, lotId, async (_client, row, now) => ({ decision: decide(row.state, command, now) }))
+}
+
+/**
+ * Retracts one accepted bid (two-person approved). The standing bids are read from the log
+ * under the lot lock, so the recomputed position is exactly what replaying the log gives.
+ */
+export async function voidBid(
+  pool: Pool,
+  lotId: string,
+  input: { actorId: string; approverId: string; reason: string; voidSeq: number },
+): Promise<CommandResult> {
+  return withLotLock(pool, lotId, async (client, row, now) => {
+    const { rows } = await client.query<{ payload: LotEvent }>(
+      `select payload from public.lot_events where lot_id = $1 and type in ('bid_accepted', 'bid_voided') order by seq`,
+      [lotId],
+    )
+    const bids = standingBids(rows.map((r) => r.payload))
+    return { decision: decide(row.state, { type: "void_bid", ...input, bids }, now) }
+  })
 }
 
 /**
@@ -240,7 +259,11 @@ function actorOf(event: LotEvent): string | null {
     case "lot_paused":
     case "lot_resumed":
     case "lot_withdrawn":
+    case "bid_voided":
+    case "lot_voided":
       return event.actorId
+    case "lot_extended":
+      return event.actorId ?? null
     default:
       return null
   }

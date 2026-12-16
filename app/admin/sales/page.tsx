@@ -18,11 +18,18 @@ export default async function SalesAdmin() {
         <div className="mt-4 divide-y rounded-lg border bg-card">
           {sales.length === 0 && <p className="p-4 text-sm text-muted-foreground">No sales yet.</p>}
           {sales.map((s) => (
-            <Link key={s.id} href={`/admin/sales/${s.id}`} className="flex flex-wrap items-center gap-3 p-4 hover:bg-secondary/40">
-              <span className="font-medium">{s.name}</span>
-              <Badge variant="outline">{s.status}</Badge>
-              <span className="text-sm text-muted-foreground">{s.lots} lots · opens {formatSaleTime(s.opensAt)}</span>
-            </Link>
+            <div key={s.id} className="flex flex-wrap items-center gap-3 p-4 hover:bg-secondary/40">
+              <Link href={`/admin/sales/${s.id}`} className="flex flex-1 flex-wrap items-center gap-3">
+                <span className="font-medium">{s.name}</span>
+                <Badge variant="outline">{s.status}</Badge>
+                <span className="text-sm text-muted-foreground">{s.lots} lots · opens {formatSaleTime(s.opensAt)}</span>
+              </Link>
+              {(s.status === "live" || s.status === "scheduled") && (
+                <Link href={`/admin/sales/${s.id}/live`} className="text-sm font-semibold text-primary underline">
+                  Control room
+                </Link>
+              )}
+            </div>
           ))}
         </div>
       </div>

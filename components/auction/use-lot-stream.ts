@@ -21,6 +21,15 @@ export interface LotLive {
 
 export type Connection = "connecting" | "live" | "polling"
 
+/** A message from HarnessBid staff to everyone in the sale (control room). */
+export interface SaleAnnouncement {
+  id: string
+  body: string
+  at: number
+}
+
+type Incoming = LotLive & { serverNow?: number; announcement?: SaleAnnouncement }
+
 const POLL_AFTER_MS = 6_000
 /** Set to use Centrifugo (WebSocket) instead of the app's own SSE stream. */
 const CENTRIFUGO_URL = process.env.NEXT_PUBLIC_CENTRIFUGO_URL
@@ -37,7 +46,7 @@ function pick(x: Partial<LotLive> & { seq: number }): Partial<LotLive> & { seq: 
 
 interface FeedHandlers {
   /** A lot update arrived (may be a repeat; `apply` drops anything not newer). */
-  onLot: (lot: LotLive & { serverNow?: number }) => void
+  onLot: (lot: Incoming) => void
   /** Connected (or reconnected); missed updates may need fetching. */
   onLive: (resync: boolean) => void
   onTrouble: () => void
@@ -91,8 +100,17 @@ function openCentrifugoFeed(url: string, lotId: string, h: FeedHandlers): () => 
  * proxies block it). Updates are applied only when their `seq` is newer, so repeats and
  * out-of-order deliveries are harmless.
  */
-export function useLotStream(initial: LotLive, onNewer?: () => void) {
+export function useLotStream(initial: LotLive, onNewer?: () => void, initialAnnouncement: SaleAnnouncement | null = null) {
   const [lot, setLot] = useState(initial)
+  const [announcement, setAnnouncement] = useState<SaleAnnouncement | null>(initialAnnouncement)
+  // Messages carry no newer lot state, so they're taken whatever their seq; the newest wins.
+  const takeAnnouncement = useCallback((a: SaleAnnouncement | null | undefined) => {
+    if (!a) return
+    setAnnouncement((prev) => (!prev || a.at >= prev.at ? a : prev))
+  }, [])
+  useEffect(() => {
+    takeAnnouncement(initialAnnouncement)
+  }, [initialAnnouncement?.id, takeAnnouncement]) // eslint-disable-line react-hooks/exhaustive-deps
   const [connection, setConnection] = useState<Connection>("connecting")
   // Server clock minus browser clock, so countdowns are right on a wrong phone clock.
   const [clockOffset, setClockOffset] = useState(0)
@@ -125,8 +143,9 @@ export function useLotStream(initial: LotLive, onNewer?: () => void) {
     const poll = async () => {
       const res = await fetch(`${BASE}/api/lots/${initial.lotId}`, { cache: "no-store" }).catch(() => null)
       if (!res?.ok || disposed) return
-      const data = (await res.json()) as LotLive & { serverNow?: number }
+      const data = (await res.json()) as Incoming
       if (data.serverNow) setClockOffset(data.serverNow - Date.now())
+      takeAnnouncement(data.announcement)
       apply(data)
     }
     const startPolling = () => {
@@ -143,6 +162,7 @@ export function useLotStream(initial: LotLive, onNewer?: () => void) {
     const handlers: FeedHandlers = {
       onLot: (data) => {
         if (data.serverNow) setClockOffset(data.serverNow - Date.now())
+        takeAnnouncement(data.announcement)
         apply(data)
       },
       onLive: (resync) => {
@@ -175,9 +195,9 @@ export function useLotStream(initial: LotLive, onNewer?: () => void) {
       if (fallbackTimer) clearTimeout(fallbackTimer)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [initial.lotId, finished, apply])
+  }, [initial.lotId, finished, apply, takeAnnouncement])
 
-  return { lot, apply, connection: finished ? ("live" as Connection) : connection, clockOffset }
+  return { lot, apply, connection: finished ? ("live" as Connection) : connection, clockOffset, announcement }
 }
 
 /**

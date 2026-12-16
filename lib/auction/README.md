@@ -62,6 +62,21 @@ same), can't be in the future, before opening or at/after the close, and the sto
 backdates past the lot's last accepted change. `publicView` reports `pausedByPlatform` so
 the lot screen can say a technical check (not the auctioneer) paused bidding.
 
+## Staff commands
+
+Run from the live control room (`lib/control-room.ts`), always with a reason:
+
+- `extend` moves the close of an open or paused lot by 1 minute to 24 hours. It's logged as
+  `lot_extended` with `actorId` and `reason`; a soft-close extension has neither, so the audit
+  can tell them apart and still rejects a standalone unattributed one.
+- `void_bid` (two-person) retracts one accepted bid. The store reads the standing bids from the
+  log under the lot lock and the engine recomputes leader, runner-up and price from them alone
+  (`recomputePosition`), as if the bid was never placed; the price can go down. `bid_voided`
+  records the result, and `verifyLog` re-derives it.
+- `void_lot` (two-person) withdraws an open, paused or closed lot (`lot_voided`).
+- Both void commands carry `actorId` (requester) and `approverId`; the engine refuses them when
+  they're the same.
+
 ## Running it
 
 ```bash
@@ -94,8 +109,5 @@ is also audited in production (`npm run audit:lots`).
 
 ## Not built yet
 
-- Two-person approval for voids and cancellations; bid void via replay
-- Admin controls on the live screen (pause, resume, withdraw after opening); the watchdog
-  pauses and resumes automatically, but there's no auctioneer button yet
-- Settlement, payments, KYC
+- Payments and KYC (settlement under the facilitator model is in `lib/settlements.ts`)
 - Real email sending (the worker prints emails), SMS and push alerts
