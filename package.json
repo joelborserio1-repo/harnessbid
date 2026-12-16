@@ -19,7 +19,7 @@
     "audit:lots": "tsx --env-file-if-exists=.env.local scripts/audit-lots.ts"
   },
   "dependencies": {
-    "@hookform/resolvers": "^3.9.1",
+    "@hookform/resolvers": "^7.0.16",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/api-logs": "^0.223.2",
     "@opentelemetry/instrumentation": "^0.223.2",
